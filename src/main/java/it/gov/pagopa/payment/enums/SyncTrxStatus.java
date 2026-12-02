@@ -11,5 +11,6 @@ public enum SyncTrxStatus {
   REJECTED,
   CANCELLED,
   REFUNDED,
-  EXPIRED
+  EXPIRED,
+  REVOKED
 }
