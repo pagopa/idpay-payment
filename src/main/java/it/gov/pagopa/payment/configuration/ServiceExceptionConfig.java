@@ -26,6 +26,7 @@ public class ServiceExceptionConfig {
 
     // Forbidden
     exceptionMap.put(BudgetExhaustedException.class, HttpStatus.FORBIDDEN);
+    exceptionMap.put(VoucherAmountExceedsBalanceException.class, HttpStatus.FORBIDDEN);
     exceptionMap.put(InitiativeInvalidException.class, HttpStatus.FORBIDDEN);
     exceptionMap.put(MerchantOrAcquirerNotAllowedException.class, HttpStatus.FORBIDDEN);
     exceptionMap.put(PinBlockInvalidException.class, HttpStatus.FORBIDDEN);
