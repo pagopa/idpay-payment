@@ -177,6 +177,23 @@ class MerchantTransactionServiceImplTest {
         );
     }
 
+    @Test
+    void testGetMerchantTransactionsProcessed_RevokedStatusIsAllowed() {
+        Pageable pageable = PageRequest.of(0, 10);
+        TrxFiltersDTO processedFilters = new TrxFiltersDTO();
+        processedFilters.setInitiativeId(INITIATIVE_ID);
+        processedFilters.setStatuses(List.of(SyncTrxStatus.REVOKED.name()));
+        when(transactionServiceMock.getMerchantTransactionByFilter(any(TrxFiltersDTO.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        merchantTransactionService.getMerchantTransactionsProcessed(
+                MERCHANT_ID, "adminRole", processedFilters, pageable);
+
+        ArgumentCaptor<TrxFiltersDTO> filtersCaptor = ArgumentCaptor.forClass(TrxFiltersDTO.class);
+        verify(transactionServiceMock).getMerchantTransactionByFilter(filtersCaptor.capture(), any(Pageable.class));
+        assertEquals(List.of(SyncTrxStatus.REVOKED.name()), filtersCaptor.getValue().getStatuses());
+    }
+
     // ------------------------------------------------------------------------------------------------
     // getProcessedTransactionStatuses
     // ------------------------------------------------------------------------------------------------
