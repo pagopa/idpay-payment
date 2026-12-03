@@ -13,6 +13,8 @@ public class PaymentConstants {
   public static final String TIMEOUT_PAYMENT = "TIMEOUT_PAYMENT";
   public static final String MESSAGE_TOPIC = "MESSAGE_TOPIC";
   public static final String TRANSACTION_REVISION_HEADER = "X-Transaction-Revision";
+  public static final String API_VERSION_HEADER = "X-API-Version";
+  public static final String BARCODE_CREATION_V2 = "v2";
   public static final String REWARD_CALCULATOR_TRX_ALREADY_AUTHORIZED = "REWARD_CALCULATOR_TRX_ALREADY_AUTHORIZED";
   public static final String REWARD_CALCULATOR_TRX_ALREADY_CANCELLED = "REWARD_CALCULATOR_TRX_ALREADY_CANCELLED";
 
@@ -40,6 +42,7 @@ public class PaymentConstants {
     public static final String TRX_UNRELATE_NOT_ALLOWED = "PAYMENT_UNRELATE_NOT_ALLOWED_FOR_TRX_STATUS";
 
     public static final String BUDGET_EXHAUSTED = "PAYMENT_BUDGET_EXHAUSTED";
+    public static final String VOUCHER_AMOUNT_EXCEEDS_BALANCE = "PAYMENT_VOUCHER_AMOUNT_EXCEEDS_BALANCE";
     public static final String REJECTED = "PAYMENT_GENERIC_REJECTED";
     public static final String TOO_MANY_REQUESTS = "PAYMENT_TOO_MANY_REQUESTS";
     public static final String GENERIC_ERROR = "PAYMENT_GENERIC_ERROR";

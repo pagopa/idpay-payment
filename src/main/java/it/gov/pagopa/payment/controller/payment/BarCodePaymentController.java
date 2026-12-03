@@ -6,6 +6,7 @@ import it.gov.pagopa.payment.dto.PreviewPaymentResponseDTO;
 import it.gov.pagopa.payment.dto.ReportDTO;
 import it.gov.pagopa.payment.dto.ReportDTOWithTrxCode;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
+import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import jakarta.validation.Valid;
@@ -13,14 +14,26 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import static it.gov.pagopa.payment.constants.PaymentConstants.API_VERSION_HEADER;
+import static it.gov.pagopa.payment.constants.PaymentConstants.BARCODE_CREATION_V2;
+
 @RequestMapping("/idpay/payment")
 public interface BarCodePaymentController {
 
     @PostMapping("/bar-code")
     @ResponseStatus(code = HttpStatus.CREATED)
     TransactionBarCodeResponse createTransaction(
-            @RequestBody @Valid TransactionBarCodeCreationRequest trxBarCodeCreationRequest,
-            @RequestHeader("x-user-id") String userId
+            @RequestBody @Valid TransactionBarCodeCreationRequest request,
+            @RequestHeader("x-user-id") String userId,
+            @RequestHeader(value = API_VERSION_HEADER, required = false) String apiVersion
+    );
+
+    @PostMapping(value = "/bar-code", headers = API_VERSION_HEADER + "=" + BARCODE_CREATION_V2)
+    @ResponseStatus(code = HttpStatus.CREATED)
+    TransactionBarCodeResponse createTransactionV2(
+            @RequestBody @Valid StandardBarCodeCreationRequest request,
+            @RequestHeader("x-user-id") String userId,
+            @RequestHeader(API_VERSION_HEADER) String apiVersion
     );
 
     @PutMapping("/initiatives/{initiativeId}/bar-code/{trxCode}/authorize")

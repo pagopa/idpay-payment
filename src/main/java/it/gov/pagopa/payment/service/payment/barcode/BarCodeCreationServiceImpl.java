@@ -9,7 +9,9 @@ import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
+import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.UserNotOnboardedException;
+import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
 import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
@@ -64,22 +66,48 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         this.extendedAuthorizationExpirationMinutes = extendedAuthorizationExpirationMinutes;
     }
 
-    public TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest,
-                                                        String channel,
-                                                        String userId) {
+    @Override
+    public TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest request, String channel, String userId) {
+        return createTransaction(request, channel, userId, true);
+    }
+
+    @Override
+    public TransactionBarCodeResponse createLegacyTransaction(TransactionBarCodeCreationRequest request, String channel, String userId) {
+        return createTransaction(request, channel, userId, false);
+    }
+
+    private TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest,
+                                                         String channel, String userId, boolean useVoucherCreationV2) {
 
         LocalDate today = LocalDate.now(ZoneId.of(ZONE_EUROPE_ROME));
 
         try {
             InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
 
-            Long residualBudgetCents = checkWallet(trxBarCodeCreationRequest.getInitiativeId(), userId);
+            String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
+            WalletDTO wallet = checkWallet(initiativeId, userId);
+            Long responseBudgetCents = useVoucherCreationV2 ? wallet.getAmountCents() : wallet.getInitialAmountCents();
+            Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
+            Long voucherAmountCents = responseBudgetCents;
+            int expirationMinutes = authorizationExpirationMinutes;
+            if (useVoucherCreationV2 && Boolean.TRUE.equals(initiative.getDynamicVoucherEnabled()) && requestedAmountCents != null) {
+                if (requestedAmountCents <= 0L) {
+                    throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The voucher amount must be positive");
+                }
+                if (requestedAmountCents > responseBudgetCents) {
+                    throw new VoucherAmountExceedsBalanceException(initiativeId);
+                }
+                voucherAmountCents = requestedAmountCents;
+                Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
+                if (configuredMinutes != null && configuredMinutes > 0) {
+                    expirationMinutes = configuredMinutes;
+                }
+            }
+            Transaction transaction = generateAndSaveTransaction(
+                    new TransactionBarCodeCreationRequest(initiativeId, voucherAmountCents),
+                    channel, userId, false, initiative, expirationMinutes);
 
-            trxBarCodeCreationRequest.setVoucherAmountCents(residualBudgetCents);
-            Transaction transaction = generateAndSaveTransaction(trxBarCodeCreationRequest, channel, userId, false, initiative);
-            transaction.setAmountCents(residualBudgetCents);
-
-            return transactionMapper.transactionToTransactionBarCodeResponse(transaction);
+            return transactionMapper.transactionToTransactionBarCodeResponse(transaction, responseBudgetCents);
         } catch (RuntimeException e) {
             logErrorCreatedTransaction(trxBarCodeCreationRequest.getInitiativeId(), userId);
             throw e;
@@ -97,7 +125,8 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
             checkVoucherAmountCents(trxBarCodeCreationRequest.getInitiativeId(), trxBarCodeCreationRequest.getVoucherAmountCents());
             trxBarCodeCreationRequest.setVoucherAmountCents(trxBarCodeCreationRequest.getVoucherAmountCents());
-            Transaction transaction = generateAndSaveTransaction(trxBarCodeCreationRequest, channel, userId, true, initiative);
+            Transaction transaction = generateAndSaveTransaction(
+                    trxBarCodeCreationRequest, channel, userId, true, initiative, authorizationExpirationMinutes);
 
             return transactionMapper.transactionToTransactionBarCodeResponse(transaction);
         } catch (RuntimeException e) {
@@ -126,12 +155,14 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
 
     @NotNull
-    private Transaction generateAndSaveTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, String channel, String userId, boolean extendedAuthorization, InitiativeConfig initiative) {
+    private Transaction generateAndSaveTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, String channel,
+                                                   String userId, boolean extendedAuthorization, InitiativeConfig initiative,
+                                                   int standardExpirationMinutes) {
         OffsetDateTime trxEndDate = null;
         Transaction transaction = transactionMapper.transactionBarCodeCreationRequestToTransaction(
                 trxBarCodeCreationRequest, channel, userId, initiative != null ? initiative.getInitiativeName() : null, new HashMap<>(), extendedAuthorization, trxEndDate);
 
-        trxEndDate = calculateTrxEndDate(transaction, initiative);
+        trxEndDate = calculateTrxEndDate(transaction, initiative, standardExpirationMinutes);
         transaction.setTrxEndDate(trxEndDate);
         transactionService.generateTrxCodeAndSave(transaction, getFlow());
 
@@ -140,8 +171,12 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     }
 
     public OffsetDateTime calculateTrxEndDate(Transaction transaction,  InitiativeConfig initiative) {
+        return calculateTrxEndDate(transaction, initiative, authorizationExpirationMinutes);
+    }
+
+    private OffsetDateTime calculateTrxEndDate(Transaction transaction, InitiativeConfig initiative, int standardExpirationMinutes) {
         if (Boolean.FALSE.equals(transaction.getExtendedAuthorization())){
-            return transaction.getTrxDate().plusMinutes(authorizationExpirationMinutes);
+            return transaction.getTrxDate().plusMinutes(standardExpirationMinutes);
         }
 
         LocalDate localEndDate = LocalDate.MAX;
@@ -189,7 +224,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         return BAR_CODE_CREATE_TRANSACTION;
     }
 
-    private Long checkWallet(String initiativeId, String userId){
+    private WalletDTO checkWallet(String initiativeId, String userId){
         WalletDTO wallet = walletConnector.getWallet(initiativeId, userId);
 
         if (wallet.getAmountCents() <= 0L) {
@@ -200,7 +235,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             throw new UserNotOnboardedException(ExceptionCode.USER_UNSUBSCRIBED, "The user has unsubscribed from initiative [%s]".formatted(initiativeId));
         }
 
-        return wallet.getInitialAmountCents();
+        return wallet;
     }
 
     private void checkVoucherAmountCents(String initiativeId, Long voucherAmountCents){
