@@ -13,6 +13,8 @@ public class PaymentConstants {
   public static final String TIMEOUT_PAYMENT = "TIMEOUT_PAYMENT";
   public static final String MESSAGE_TOPIC = "MESSAGE_TOPIC";
   public static final String TRANSACTION_REVISION_HEADER = "X-Transaction-Revision";
+  public static final String API_VERSION_HEADER = "X-API-Version";
+  public static final String BARCODE_CREATION_V2 = "v2";
   public static final String REWARD_CALCULATOR_TRX_ALREADY_AUTHORIZED = "REWARD_CALCULATOR_TRX_ALREADY_AUTHORIZED";
   public static final String REWARD_CALCULATOR_TRX_ALREADY_CANCELLED = "REWARD_CALCULATOR_TRX_ALREADY_CANCELLED";
 

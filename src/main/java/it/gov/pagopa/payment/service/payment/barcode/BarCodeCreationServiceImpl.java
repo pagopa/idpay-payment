@@ -66,9 +66,18 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         this.extendedAuthorizationExpirationMinutes = extendedAuthorizationExpirationMinutes;
     }
 
-    public TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest,
-                                                        String channel,
-                                                        String userId) {
+    @Override
+    public TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest request, String channel, String userId) {
+        return createTransaction(request, channel, userId, true);
+    }
+
+    @Override
+    public TransactionBarCodeResponse createLegacyTransaction(TransactionBarCodeCreationRequest request, String channel, String userId) {
+        return createTransaction(request, channel, userId, false);
+    }
+
+    private TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest,
+                                                         String channel, String userId, boolean useVoucherCreationV2) {
 
         LocalDate today = LocalDate.now(ZoneId.of(ZONE_EUROPE_ROME));
 
@@ -76,15 +85,16 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
 
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
-            Long residualBudgetCents = checkWallet(initiativeId, userId);
+            WalletDTO wallet = checkWallet(initiativeId, userId);
+            Long responseBudgetCents = useVoucherCreationV2 ? wallet.getAmountCents() : wallet.getInitialAmountCents();
             Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
-            Long voucherAmountCents = residualBudgetCents;
+            Long voucherAmountCents = responseBudgetCents;
             int expirationMinutes = authorizationExpirationMinutes;
-            if (Boolean.TRUE.equals(initiative.getDynamicVoucherEnabled()) && requestedAmountCents != null) {
+            if (useVoucherCreationV2 && Boolean.TRUE.equals(initiative.getDynamicVoucherEnabled()) && requestedAmountCents != null) {
                 if (requestedAmountCents <= 0L) {
                     throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The voucher amount must be positive");
                 }
-                if (requestedAmountCents > residualBudgetCents) {
+                if (requestedAmountCents > responseBudgetCents) {
                     throw new VoucherAmountExceedsBalanceException(initiativeId);
                 }
                 voucherAmountCents = requestedAmountCents;
@@ -97,7 +107,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                     new TransactionBarCodeCreationRequest(initiativeId, voucherAmountCents),
                     channel, userId, false, initiative, expirationMinutes);
 
-            return transactionMapper.transactionToTransactionBarCodeResponse(transaction, residualBudgetCents);
+            return transactionMapper.transactionToTransactionBarCodeResponse(transaction, responseBudgetCents);
         } catch (RuntimeException e) {
             logErrorCreatedTransaction(trxBarCodeCreationRequest.getInitiativeId(), userId);
             throw e;
@@ -214,7 +224,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         return BAR_CODE_CREATE_TRANSACTION;
     }
 
-    private Long checkWallet(String initiativeId, String userId){
+    private WalletDTO checkWallet(String initiativeId, String userId){
         WalletDTO wallet = walletConnector.getWallet(initiativeId, userId);
 
         if (wallet.getAmountCents() <= 0L) {
@@ -225,7 +235,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             throw new UserNotOnboardedException(ExceptionCode.USER_UNSUBSCRIBED, "The user has unsubscribed from initiative [%s]".formatted(initiativeId));
         }
 
-        return wallet.getAmountCents();
+        return wallet;
     }
 
     private void checkVoucherAmountCents(String initiativeId, Long voucherAmountCents){

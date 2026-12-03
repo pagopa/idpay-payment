@@ -1,6 +1,7 @@
 package it.gov.pagopa.common.web.exception;
 
 import it.gov.pagopa.common.web.dto.ErrorDTO;
+import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.utils.Utilities;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,6 +43,7 @@ public class ErrorManager {
       }
       else if (error instanceof HttpMessageNotReadableException
               && HttpMethod.POST.matches(request.getMethod())
+              && PaymentConstants.BARCODE_CREATION_V2.equals(request.getHeader(PaymentConstants.API_VERSION_HEADER))
               && "/idpay/payment/bar-code".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))) {
         httpStatus = HttpStatus.BAD_REQUEST;
         errorDTO = new ErrorDTO(ExceptionCode.PAYMENT_INVALID_REQUEST, "Invalid barcode creation request body");

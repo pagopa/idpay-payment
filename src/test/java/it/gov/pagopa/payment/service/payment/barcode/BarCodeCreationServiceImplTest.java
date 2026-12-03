@@ -118,14 +118,35 @@ class BarCodeCreationServiceImplTest {
                 Arguments.of(null, null, null, 500L, 5));
     }
 
+    @Test
+    void createLegacyTransaction_UsesInitialBudgetAndDefaultDuration() {
+        stubStandardVoucher(true, 15);
+        TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
+        BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
+                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock,
+                authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
+
+        TransactionBarCodeResponse response = service.createLegacyTransaction(
+                new TransactionBarCodeCreationRequest("INITIATIVEID", 600L), RewardConstants.TRX_CHANNEL_BARCODE, "USERID");
+
+        ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionServiceMock).generateTrxCodeAndSave(saved.capture(), anyString());
+        Transaction transaction = saved.getValue();
+        Assertions.assertEquals(1000L, transaction.getVoucherAmountCents());
+        Assertions.assertEquals(transaction.getTrxDate().plusMinutes(authorizationExpirationMinutes), transaction.getTrxEndDate());
+        Assertions.assertEquals(1000L, response.getVoucherAmountCents());
+        Assertions.assertEquals(1000L, response.getResidualBudgetCents());
+        Assertions.assertEquals(authorizationExpirationMinutes * 60L, response.getTrxExpirationSeconds());
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {0, -1})
     void createTransaction_RejectsNonPositiveRequestedAmount(long requestedCents) {
         stubStandardVoucher(true, null);
+        TransactionBarCodeCreationRequest request = new TransactionBarCodeCreationRequest("INITIATIVEID", requestedCents);
 
         TransactionInvalidException error = Assertions.assertThrows(TransactionInvalidException.class,
-                () -> barCodeCreationService.createTransaction(new TransactionBarCodeCreationRequest("INITIATIVEID", requestedCents),
-                        RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
+                () -> barCodeCreationService.createTransaction(request, RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
 
         Assertions.assertEquals(PaymentConstants.ExceptionCode.AMOUNT_NOT_VALID, error.getCode());
         verifyNoInteractions(transactionMapper, transactionServiceMock);
@@ -134,10 +155,10 @@ class BarCodeCreationServiceImplTest {
     @Test
     void createTransaction_RejectsRequestedAmountAboveBalance() {
         stubStandardVoucher(true, null);
+        TransactionBarCodeCreationRequest request = new TransactionBarCodeCreationRequest("INITIATIVEID", 600L);
 
         VoucherAmountExceedsBalanceException error = Assertions.assertThrows(VoucherAmountExceedsBalanceException.class,
-                () -> barCodeCreationService.createTransaction(new TransactionBarCodeCreationRequest("INITIATIVEID", 600L),
-                        RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
+                () -> barCodeCreationService.createTransaction(request, RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
 
         Assertions.assertEquals(PaymentConstants.ExceptionCode.VOUCHER_AMOUNT_EXCEEDS_BALANCE, error.getCode());
         verifyNoInteractions(transactionMapper, transactionServiceMock);

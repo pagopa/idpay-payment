@@ -100,7 +100,7 @@ class BarCodePaymentControllerTest {
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"null", "1000", "9223372036854775807"})
-    void createTransaction(String jsonAmount) throws Exception {
+    void createTransactionV2(String jsonAmount) throws Exception {
         Long amount = jsonAmount == null || "null".equals(jsonAmount) ? null : Long.valueOf(jsonAmount);
         TransactionBarCodeCreationRequest trxCreationReq = new TransactionBarCodeCreationRequest("INITIATIVE_ID", amount);
         String amountProperty = jsonAmount == null ? "" : ",\"voucherAmountCents\":" + jsonAmount;
@@ -110,6 +110,7 @@ class BarCodePaymentControllerTest {
 
         MvcResult result = mockMvc.perform(
                         post("/idpay/payment/bar-code")
+                                .header("X-API-Version", "v2")
                                 .header("x-user-id", "USER_ID")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .accept(MediaType.APPLICATION_JSON)
@@ -128,6 +129,7 @@ class BarCodePaymentControllerTest {
     @ValueSource(strings = {"1.5", "1000.0", "1e3", "\"1000\"", "true", "9223372036854775808", "-9223372036854775809"})
     void createTransaction_rejectsInvalidAmountRepresentation(String jsonAmount) throws Exception {
         mockMvc.perform(post("/idpay/payment/bar-code")
+                        .header("X-API-Version", "v2")
                         .header("x-user-id", "USER_ID")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"initiativeId\":\"INITIATIVE_ID\",\"voucherAmountCents\":" + jsonAmount + "}"))
@@ -143,6 +145,7 @@ class BarCodePaymentControllerTest {
                 .thenThrow(new VoucherAmountExceedsBalanceException("INITIATIVE_ID"));
 
         mockMvc.perform(post("/idpay/payment/bar-code")
+                        .header("X-API-Version", "v2")
                         .header("x-user-id", "USER_ID")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"initiativeId\":\"INITIATIVE_ID\",\"voucherAmountCents\":600}"))
@@ -156,6 +159,7 @@ class BarCodePaymentControllerTest {
                 .thenThrow(new BudgetExhaustedException("INITIATIVE_ID"));
 
         mockMvc.perform(post("/idpay/payment/bar-code")
+                        .header("X-API-Version", "v2")
                         .header("x-user-id", "USER_ID")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"initiativeId\":\"INITIATIVE_ID\",\"voucherAmountCents\":600}"))
@@ -170,11 +174,61 @@ class BarCodePaymentControllerTest {
                 .thenThrow(new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The voucher amount must be positive"));
 
         mockMvc.perform(post("/idpay/payment/bar-code")
+                        .header("X-API-Version", "v2")
                         .header("x-user-id", "USER_ID")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"initiativeId\":\"INITIATIVE_ID\",\"voucherAmountCents\":" + amount + "}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(ExceptionCode.AMOUNT_NOT_VALID));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "v1")
+    void createTransaction_usesLegacyContractWithoutV2(String apiVersion) throws Exception {
+        TransactionBarCodeCreationRequest request = new TransactionBarCodeCreationRequest("INITIATIVE_ID", null);
+        TransactionBarCodeResponse response = TransactionBarCodeResponseFaker.mockInstance(1);
+        when(barCodePaymentService.createLegacyTransaction(request, "USER_ID")).thenReturn(response);
+
+        var httpRequest = post("/idpay/payment/bar-code")
+                .header("x-user-id", "USER_ID")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"initiativeId\":\"INITIATIVE_ID\"}");
+        if (apiVersion != null) {
+            httpRequest.header("X-API-Version", apiVersion);
+        }
+
+        mockMvc.perform(httpRequest).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(response.getId()));
+        verify(barCodePaymentService).createLegacyTransaction(request, "USER_ID");
+        verifyNoMoreInteractions(barCodePaymentService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"v3", "", "v1,v2"})
+    void createTransaction_rejectsUnsupportedVersion(String apiVersion) throws Exception {
+        mockMvc.perform(post("/idpay/payment/bar-code")
+                        .header("X-API-Version", apiVersion)
+                        .header("x-user-id", "USER_ID")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"initiativeId\":\"INITIATIVE_ID\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST));
+
+        verifyNoInteractions(barCodePaymentService);
+    }
+
+    @Test
+    void createTransaction_rejectsRepeatedVersionHeader() throws Exception {
+        mockMvc.perform(post("/idpay/payment/bar-code")
+                        .header("X-API-Version", "v2", "v1")
+                        .header("x-user-id", "USER_ID")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"initiativeId\":\"INITIATIVE_ID\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST));
+
+        verifyNoInteractions(barCodePaymentService);
     }
 
     @Test

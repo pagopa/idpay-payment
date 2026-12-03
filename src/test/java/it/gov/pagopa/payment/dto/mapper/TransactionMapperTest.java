@@ -90,6 +90,20 @@ class TransactionMapperTest {
     }
 
     @Test
+    void activeBarcodeWithoutEndDateUsesDefaultDuration() {
+        Transaction transaction = Transaction.builder()
+                .trxDate(OffsetDateTime.parse("2026-10-03T11:46:01+02:00"))
+                .voucherAmountCents(1000L)
+                .build();
+
+        TransactionBarCodeResponse response = mapper.activeBarCodeToTransactionResponse(transaction);
+
+        assertEquals(300L, response.getTrxExpirationSeconds());
+        assertNull(response.getTrxEndDate());
+        assertEquals(1000L, response.getResidualBudgetCents());
+    }
+
+    @Test
     void transactionReturnsProductNameFromAdditionalProperties() {
         Transaction transaction = Transaction.builder()
                 .additionalProperties(Map.of("productName", "product-name"))
