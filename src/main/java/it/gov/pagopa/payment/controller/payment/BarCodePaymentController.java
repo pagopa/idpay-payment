@@ -6,6 +6,7 @@ import it.gov.pagopa.payment.dto.PreviewPaymentResponseDTO;
 import it.gov.pagopa.payment.dto.ReportDTO;
 import it.gov.pagopa.payment.dto.ReportDTOWithTrxCode;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
+import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import jakarta.validation.Valid;
@@ -19,7 +20,7 @@ public interface BarCodePaymentController {
     @PostMapping("/bar-code")
     @ResponseStatus(code = HttpStatus.CREATED)
     TransactionBarCodeResponse createTransaction(
-            @RequestBody @Valid TransactionBarCodeCreationRequest trxBarCodeCreationRequest,
+            @RequestBody @Valid StandardBarCodeCreationRequest request,
             @RequestHeader("x-user-id") String userId
     );
 

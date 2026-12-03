@@ -40,6 +40,7 @@ public class PaymentConstants {
     public static final String TRX_UNRELATE_NOT_ALLOWED = "PAYMENT_UNRELATE_NOT_ALLOWED_FOR_TRX_STATUS";
 
     public static final String BUDGET_EXHAUSTED = "PAYMENT_BUDGET_EXHAUSTED";
+    public static final String VOUCHER_AMOUNT_EXCEEDS_BALANCE = "PAYMENT_VOUCHER_AMOUNT_EXCEEDS_BALANCE";
     public static final String REJECTED = "PAYMENT_GENERIC_REJECTED";
     public static final String TOO_MANY_REQUESTS = "PAYMENT_TOO_MANY_REQUESTS";
     public static final String GENERIC_ERROR = "PAYMENT_GENERIC_ERROR";

@@ -2,6 +2,7 @@ package it.gov.pagopa.payment.dto.mapper;
 
 import it.gov.pagopa.payment.connector.rest.merchant.dto.MerchantDetailDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
+import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.qrcode.TransactionCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +69,24 @@ class TransactionMapperTest {
 
         assertEquals(0L, transaction.getTransactionRevision());
         assertNull(transaction.getCounterVersion());
+    }
+
+    @Test
+    void standardBarcodeCreationResponseUsesWalletBalanceAndStoredExpiration() {
+        OffsetDateTime trxDate = OffsetDateTime.parse("2026-10-03T11:46:01+02:00");
+        Transaction transaction = Transaction.builder()
+                .trxDate(trxDate)
+                .trxEndDate(trxDate.plusMinutes(15))
+                .voucherAmountCents(1000L)
+                .amountCents(3000L)
+                .build();
+
+        TransactionBarCodeResponse response = mapper.transactionToTransactionBarCodeResponse(transaction, 5000L);
+
+        assertEquals(1000L, response.getVoucherAmountCents());
+        assertEquals(5000L, response.getResidualBudgetCents());
+        assertEquals(900L, response.getTrxExpirationSeconds());
+        assertEquals(transaction.getTrxEndDate(), response.getTrxEndDate());
     }
 
     @Test
