@@ -173,15 +173,17 @@ class TransactionServiceImplTest {
     @Test
     @DisplayName("getTransactionByIdAndMerchantId - Successo")
     void testGetTransactionByIdAndMerchantId_Success() {
-        Transaction trx = TransactionFaker.mockInstance(1,SyncTrxStatus.CREATED);
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
         trx.setId(TRX_ID);
-        when(transactionRepository.findByIdAndMerchantIdAndStatusIn(eq(TRX_ID), eq(MERCHANT_ID), anyList()))
+        when(transactionRepository.findByIdAndMerchantIdAndStatusIn(eq(TRX_ID), eq(MERCHANT_ID),
+                eq(List.of(SyncTrxStatus.REWARDED, SyncTrxStatus.INVOICED, SyncTrxStatus.REFUNDED, SyncTrxStatus.REVOKED))))
                 .thenReturn(Optional.of(trx));
 
         Transaction result = transactionService.getTransactionByIdAndMerchantId(TRX_ID, MERCHANT_ID);
 
         assertNotNull(result);
         assertEquals(TRX_ID, result.getId());
+        assertEquals(SyncTrxStatus.REVOKED, result.getStatus());
     }
 
     @Test
@@ -206,14 +208,16 @@ class TransactionServiceImplTest {
     @Test
     @DisplayName("getTransactionByIdAndPointOfSaleId - Successo")
     void testGetTransactionByIdAndPointOfSaleId_Success() {
-        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.INVOICED);
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
         trx.setId(TRX_ID);
-        when(transactionRepository.findByIdAndPointOfSaleIdAndStatusIn(eq(TRX_ID), eq("POS1"), anyList()))
+        when(transactionRepository.findByIdAndPointOfSaleIdAndStatusIn(eq(TRX_ID), eq("POS1"),
+                eq(List.of(SyncTrxStatus.REWARDED, SyncTrxStatus.INVOICED, SyncTrxStatus.REFUNDED, SyncTrxStatus.REVOKED))))
                 .thenReturn(Optional.of(trx));
 
         Transaction result = transactionService.getTransactionByIdAndPointOfSaleId(TRX_ID, "POS1");
 
         assertEquals(TRX_ID, result.getId());
+        assertEquals(SyncTrxStatus.REVOKED, result.getStatus());
     }
 
     // =========================================================================
