@@ -189,8 +189,8 @@ class TransactionServiceImplTest {
     void testGetTransactionByIdAndMerchantId_Revoked() {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
         trx.setId(TRX_ID);
-        when(transactionRepository.findByIdAndMerchantIdAndStatusIn(eq(TRX_ID), eq(MERCHANT_ID),
-                eq(List.of(SyncTrxStatus.REWARDED, SyncTrxStatus.INVOICED, SyncTrxStatus.REFUNDED, SyncTrxStatus.REVOKED))))
+        when(transactionRepository.findByIdAndMerchantIdAndStatusIn(TRX_ID, MERCHANT_ID,
+                List.of(SyncTrxStatus.REWARDED, SyncTrxStatus.INVOICED, SyncTrxStatus.REFUNDED, SyncTrxStatus.REVOKED)))
                 .thenReturn(Optional.of(trx));
 
         Transaction result = transactionService.getTransactionByIdAndMerchantId(TRX_ID, MERCHANT_ID);
@@ -237,8 +237,8 @@ class TransactionServiceImplTest {
     void testGetTransactionByIdAndPointOfSaleId_Revoked() {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
         trx.setId(TRX_ID);
-        when(transactionRepository.findByIdAndPointOfSaleIdAndStatusIn(eq(TRX_ID), eq("POS1"),
-                eq(List.of(SyncTrxStatus.REWARDED, SyncTrxStatus.INVOICED, SyncTrxStatus.REFUNDED, SyncTrxStatus.REVOKED))))
+        when(transactionRepository.findByIdAndPointOfSaleIdAndStatusIn(TRX_ID, "POS1",
+                List.of(SyncTrxStatus.REWARDED, SyncTrxStatus.INVOICED, SyncTrxStatus.REFUNDED, SyncTrxStatus.REVOKED)))
                 .thenReturn(Optional.of(trx));
 
         Transaction result = transactionService.getTransactionByIdAndPointOfSaleId(TRX_ID, "POS1");
