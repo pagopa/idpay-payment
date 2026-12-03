@@ -173,6 +173,20 @@ class TransactionServiceImplTest {
     @Test
     @DisplayName("getTransactionByIdAndMerchantId - Successo")
     void testGetTransactionByIdAndMerchantId_Success() {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
+        trx.setId(TRX_ID);
+        when(transactionRepository.findByIdAndMerchantIdAndStatusIn(eq(TRX_ID), eq(MERCHANT_ID), anyList()))
+                .thenReturn(Optional.of(trx));
+
+        Transaction result = transactionService.getTransactionByIdAndMerchantId(TRX_ID, MERCHANT_ID);
+
+        assertNotNull(result);
+        assertEquals(TRX_ID, result.getId());
+    }
+
+    @Test
+    @DisplayName("getTransactionByIdAndMerchantId - Transazione decaduta")
+    void testGetTransactionByIdAndMerchantId_Revoked() {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
         trx.setId(TRX_ID);
         when(transactionRepository.findByIdAndMerchantIdAndStatusIn(eq(TRX_ID), eq(MERCHANT_ID),
@@ -208,6 +222,19 @@ class TransactionServiceImplTest {
     @Test
     @DisplayName("getTransactionByIdAndPointOfSaleId - Successo")
     void testGetTransactionByIdAndPointOfSaleId_Success() {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.INVOICED);
+        trx.setId(TRX_ID);
+        when(transactionRepository.findByIdAndPointOfSaleIdAndStatusIn(eq(TRX_ID), eq("POS1"), anyList()))
+                .thenReturn(Optional.of(trx));
+
+        Transaction result = transactionService.getTransactionByIdAndPointOfSaleId(TRX_ID, "POS1");
+
+        assertEquals(TRX_ID, result.getId());
+    }
+
+    @Test
+    @DisplayName("getTransactionByIdAndPointOfSaleId - Transazione decaduta")
+    void testGetTransactionByIdAndPointOfSaleId_Revoked() {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
         trx.setId(TRX_ID);
         when(transactionRepository.findByIdAndPointOfSaleIdAndStatusIn(eq(TRX_ID), eq("POS1"),
