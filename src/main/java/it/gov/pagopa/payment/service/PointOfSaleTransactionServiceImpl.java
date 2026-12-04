@@ -91,7 +91,7 @@ public class PointOfSaleTransactionServiceImpl implements PointOfSaleTransaction
         }
 
         InvoiceDocument invoiceDocument = switch (status) {
-            case INVOICED, REWARDED -> new InvoiceDocument(transaction.getInvoiceData(), INVOICE_FOLDER);
+            case INVOICED, REWARDED, REVOKED -> new InvoiceDocument(transaction.getInvoiceData(), INVOICE_FOLDER);
             case REFUNDED -> new InvoiceDocument(transaction.getCreditNoteData(), CREDIT_NOTE_FOLDER);
             default -> throw buildMissingInvoiceException();
         };
