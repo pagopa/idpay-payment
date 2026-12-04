@@ -76,6 +76,24 @@ class PointOfSaleTransactionServiceTest {
     }
 
     @Test
+    void downloadTransactionInvoice_shouldReturnSignedUrlForRevokedTransactionInvoice() {
+        Transaction transaction = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
+        transaction.setInvoiceData(new InvoiceData("invoice.pdf", "DOC001"));
+        when(transactionService.getTransactionByIdAndMerchantId("TRX1", "MERCHANT1"))
+                .thenReturn(transaction);
+        when(fileStorageClient.getInvoiceFileSignedUrl("invoices/INITIATIVEID1/merchant/MERCHANTID1/pos/POINTOFSALEID1/transaction/MOCKEDTRANSACTION_qr-code_1/invoice/invoice.pdf"))
+                .thenReturn("https://signed-url/invoice");
+
+        DownloadInvoiceResponseDTO response = pointOfSaleTransactionService.downloadTransactionInvoice(
+                "INITIATIVEID1", "MERCHANT1", "POS1", "TRX1");
+
+        assertNotNull(response);
+        assertEquals("https://signed-url/invoice", response.getInvoiceUrl());
+        verify(fileStorageClient).getInvoiceFileSignedUrl(
+                "invoices/INITIATIVEID1/merchant/MERCHANTID1/pos/POINTOFSALEID1/transaction/MOCKEDTRANSACTION_qr-code_1/invoice/invoice.pdf");
+    }
+
+    @Test
     void downloadTransactionInvoice_shouldReturnSignedUrlForCreditNote() {
         Transaction transaction = TransactionFaker.mockInstance(1, SyncTrxStatus.REFUNDED);
         transaction.setCreditNoteData(new InvoiceData("credit-note.pdf", "DOC002"));
