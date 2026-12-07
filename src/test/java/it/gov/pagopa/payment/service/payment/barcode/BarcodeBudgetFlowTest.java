@@ -341,7 +341,7 @@ class BarcodeBudgetFlowTest {
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
         var expiredService = new BarCodeAuthorizationExpiredServiceImpl(transactions, 15, calculator, audit);
         return new BarCodeAuthPaymentServiceImpl(
-                expiredService, null, commonAuth, decrypt, validation, inputs(), audit);
+                expiredService, null, commonAuth, decrypt, validation, inputs(), null, audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {

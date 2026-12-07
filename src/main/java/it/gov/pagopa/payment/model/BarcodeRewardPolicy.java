@@ -15,7 +15,14 @@ public record BarcodeRewardPolicy(
         LocalDate endDate,
         BigDecimal percentage,
         Map<String, Long> productCapsCents,
-        CountRange countRange) {
+        CountRange countRange,
+        String organizationId) {
+
+    public BarcodeRewardPolicy(SnapshotId snapshotId, BeneficiaryType beneficiaryType, LocalDate startDate,
+                               LocalDate endDate, BigDecimal percentage, Map<String, Long> productCapsCents,
+                               CountRange countRange) {
+        this(snapshotId, beneficiaryType, startDate, endDate, percentage, productCapsCents, countRange, null);
+    }
 
     public BarcodeRewardPolicy {
         Objects.requireNonNull(snapshotId, "snapshotId is required");

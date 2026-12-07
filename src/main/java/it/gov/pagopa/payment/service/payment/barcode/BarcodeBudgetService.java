@@ -53,9 +53,12 @@ class BarcodeBudgetService {
     }
 
     BeneficiaryBudget readBudget(BeneficiaryBudgetKey key) {
-        return budgets.findByKey(key).orElseThrow(() ->
-                new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED",
-                        "The beneficiary budget has not been initialized"));
+        return budgets.findByKey(key).orElseThrow(BarcodeBudgetService::missingBudget);
+    }
+
+    static ClientExceptionWithBody missingBudget() {
+        return new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED",
+                "The beneficiary budget has not been initialized");
     }
 
     static Budget toEvaluatorBudget(BeneficiaryBudget budget) {
