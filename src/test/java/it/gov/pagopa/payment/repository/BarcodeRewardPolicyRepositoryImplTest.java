@@ -65,11 +65,14 @@ class BarcodeRewardPolicyRepositoryImplTest {
                 new BigDecimal("30.1250"), Map.of("type-a", 3000L, "type-b", 7000L),
                 new CountRange(2L, true, 5L, false)), policies.getPublishedPolicy(INITIATIVE_ID));
         assertEquals("Fixture", legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig().getInitiativeName());
+        assertEquals("Fixture", legacyRules.findPublishedRule(INITIATIVE_ID, UPDATE_DATE)
+                .orElseThrow().getInitiativeConfig().getInitiativeName());
 
         Instant nextUpdate = UPDATE_DATE.plusSeconds(1);
         mongo.getCollection(mongo.getCollectionName(RewardRule.class)).updateOne(new Document("_id", ID),
                 new Document("$set", new Document("updateDate", Date.from(nextUpdate))));
         assertEquals(new SnapshotId(INITIATIVE_ID, nextUpdate), policies.getPublishedPolicy(INITIATIVE_ID).snapshotId());
+        assertTrue(legacyRules.findPublishedRule(INITIATIVE_ID, UPDATE_DATE).isEmpty());
     }
 
     @Test
