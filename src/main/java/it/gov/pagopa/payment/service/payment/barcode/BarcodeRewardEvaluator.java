@@ -119,7 +119,7 @@ public final class BarcodeRewardEvaluator {
         return new Evaluation(Outcome.REWARDED, reward, available - reward, countDelta);
     }
 
-    private static long calculateReward(BarcodeRewardPolicy policy, long amountCents) {
+    static long calculateReward(BarcodeRewardPolicy policy, long amountCents) {
         BigDecimal factor = policy.percentage().setScale(4, RoundingMode.HALF_DOWN)
                 .movePointLeft(2).setScale(4, RoundingMode.HALF_DOWN);
         return factor.multiply(BigDecimal.valueOf(amountCents)).setScale(0, RoundingMode.HALF_DOWN).longValueExact();

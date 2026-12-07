@@ -56,14 +56,15 @@ class BarcodeRewardPolicyRepositoryImplTest {
     @Test
     void readsPublishedBsonAlongsideLegacyRepositoryAndIdentifiesSnapshotByUpdateDate() {
         Document rule = published();
-        config(rule).append("productTypeBudgetCents", new Document("type-a", 3000L).append("type-b", 7000L))
+        config(rule).append("organizationId", "organization")
+                .append("productTypeBudgetCents", new Document("type-a", 3000L).append("type-b", 7000L))
                 .append("trxRule", new Document("trxCount", new Document("from", 2L).append("fromIncluded", true)
                         .append("to", 5L).append("toIncluded", false)).append("rewardLimits", List.of()));
         store(rule);
 
         assertEquals(new BarcodeRewardPolicy(new SnapshotId(INITIATIVE_ID, UPDATE_DATE), NF,
                 new BigDecimal("30.1250"), Map.of("type-a", 3000L, "type-b", 7000L),
-                new CountRange(2L, true, 5L, false)), policies.getPublishedPolicy(INITIATIVE_ID));
+                new CountRange(2L, true, 5L, false), "organization"), policies.getPublishedPolicy(INITIATIVE_ID));
         assertEquals("Fixture", legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig().getInitiativeName());
         assertEquals("Fixture", legacyRules.findPublishedRule(INITIATIVE_ID, UPDATE_DATE)
                 .orElseThrow().getInitiativeConfig().getInitiativeName());

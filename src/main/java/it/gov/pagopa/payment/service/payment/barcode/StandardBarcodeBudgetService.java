@@ -2,6 +2,7 @@ package it.gov.pagopa.payment.service.payment.barcode;
 
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
+import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
@@ -37,10 +38,16 @@ class StandardBarcodeBudgetService {
     }
 
     BeneficiaryBudgetKey resolveEligibleKey(OwnedPolicy owned, String userId) {
+        return resolveEligibility(owned, userId).key();
+    }
+
+    EligibleBeneficiary resolveEligibility(OwnedPolicy owned, String userId) {
         String initiativeId = owned.policy().snapshotId().initiativeId();
-        var wallet = commonAuth.checkWalletStatusAndReturn(initiativeId, userId);
+        WalletDTO wallet = commonAuth.checkWalletStatusAndReturn(initiativeId, userId);
         try {
-            return BeneficiaryBudgetKey.resolve(initiativeId, owned.policy().beneficiaryType(), userId, wallet.getFamilyId());
+            return new EligibleBeneficiary(
+                    BeneficiaryBudgetKey.resolve(initiativeId, owned.policy().beneficiaryType(), userId, wallet.getFamilyId()),
+                    wallet.getFamilyId());
         } catch (IllegalArgumentException e) {
             throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE",
                     "Cannot resolve beneficiary identity for the initiative budget", e);
@@ -48,12 +55,18 @@ class StandardBarcodeBudgetService {
     }
 
     BeneficiaryBudget readBudget(BeneficiaryBudgetKey key) {
-        return budgets.findByKey(key).orElseThrow(() ->
-                new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED",
-                        "The beneficiary budget has not been initialized"));
+        return budgets.findByKey(key).orElseThrow(StandardBarcodeBudgetService::missingBudget);
+    }
+
+    static ClientExceptionWithBody missingBudget() {
+        return new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED",
+                "The beneficiary budget has not been initialized");
     }
 
     static Budget toEvaluatorBudget(BeneficiaryBudget budget) {
         return new Budget(budget.initialAmountCents(), budget.allocatedSpendCents(), budget.transactionCount());
+    }
+
+    record EligibleBeneficiary(BeneficiaryBudgetKey key, String familyId) {
     }
 }
