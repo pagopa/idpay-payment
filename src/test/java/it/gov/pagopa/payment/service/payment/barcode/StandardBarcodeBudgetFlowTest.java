@@ -289,7 +289,7 @@ class StandardBarcodeBudgetFlowTest {
         var validation = new BarCodeAdditionalPropertiesValidationResolver(
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
         return new BarCodeAuthPaymentServiceImpl(null, null, transactions, commonAuth, decrypt, validation,
-                inputs(commonAuth), audit);
+                inputs(commonAuth), null, audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {

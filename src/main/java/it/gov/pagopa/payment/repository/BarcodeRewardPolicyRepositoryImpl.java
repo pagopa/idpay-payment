@@ -92,7 +92,8 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
         }
         Document productCaps = optional(config, "productTypeBudgetCents", Document.class);
         return new BarcodeRewardPolicy(new SnapshotId(initiativeId, updateDate.toInstant()), beneficiaryType,
-                value, productCaps == null ? null : decodeProductCaps(productCaps), countRange(config));
+                value, productCaps == null ? null : decodeProductCaps(productCaps), countRange(config),
+                optional(config, "organizationId", String.class));
     }
 
     private static Map<String, Long> decodeProductCaps(Document productCaps) {
