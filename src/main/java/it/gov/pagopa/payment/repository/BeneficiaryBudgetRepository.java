@@ -18,6 +18,10 @@ public interface BeneficiaryBudgetRepository {
     BeneficiaryBudget applyAuthorization(BeneficiaryBudget locked, long spendCents,
                                          long transactionAmountCents);
 
+    /** Reverses one recorded authorization and advances the locked budget's version. */
+    BeneficiaryBudget releaseAllocation(BeneficiaryBudget locked, long spendCents,
+                                        long transactionAmountCents);
+
     /**
      * Inserts a new budget or accepts the same initial amount without modifying the existing budget.
      * Runs in a READ COMMITTED write transaction; any existing caller transaction must use

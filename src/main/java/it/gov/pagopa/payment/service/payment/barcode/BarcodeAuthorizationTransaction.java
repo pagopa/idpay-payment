@@ -11,6 +11,7 @@ import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
+import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.counters.RewardCounters;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
@@ -31,6 +32,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl.CANNOT_OPERATE_ON_TRANSACTION_WITH_TRANSACTION_ID_AND_STATUS;
 
@@ -75,14 +77,7 @@ class BarcodeAuthorizationTransaction {
 
         var committed = budgets.applyAuthorization(budget, live.rewardCents(), preparation.transactionAmountCents());
         allocations.insert(payment.getId(), budget.key(), live.rewardCents(), preparation.transactionAmountCents());
-        var counters = RewardCounters.builder()
-                .initiativeBudgetCents(committed.initialAmountCents())
-                .totalRewardCents(committed.allocatedSpendCents())
-                .totalAmountCents(committed.totalAmountCents())
-                .trxNumber(committed.transactionCount())
-                .version(committed.budgetVersion())
-                .exhaustedBudget(committed.allocatedSpendCents() == committed.initialAmountCents())
-                .build();
+        var counters = budgetCounters(committed);
         var reward = new Reward(payment.getInitiativeId(), policy.organizationId(),
                 live.providedRewardCents(), live.rewardCents());
         reward.setCounters(counters);
@@ -106,6 +101,9 @@ class BarcodeAuthorizationTransaction {
         } catch (EntityNotFoundException e) {
             throw notFound(trxCode);
         }
+        if (!Objects.equals(trxCode, payment.getTrxCode())) {
+            throw notFound(trxCode);
+        }
         return payment;
     }
 
@@ -119,6 +117,17 @@ class BarcodeAuthorizationTransaction {
             throw new OperationNotAllowedException(ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
                     CANNOT_OPERATE_ON_TRANSACTION_WITH_TRANSACTION_ID_AND_STATUS.formatted(payment.getId(), payment.getStatus()));
         }
+    }
+
+    static RewardCounters budgetCounters(BeneficiaryBudget budget) {
+        return RewardCounters.builder()
+                .initiativeBudgetCents(budget.initialAmountCents())
+                .totalRewardCents(budget.allocatedSpendCents())
+                .totalAmountCents(budget.totalAmountCents())
+                .trxNumber(budget.transactionCount())
+                .version(budget.budgetVersion())
+                .exhaustedBudget(budget.allocatedSpendCents() == budget.initialAmountCents())
+                .build();
     }
 
     private static void checkExpiry(Transaction payment, OffsetDateTime now) {

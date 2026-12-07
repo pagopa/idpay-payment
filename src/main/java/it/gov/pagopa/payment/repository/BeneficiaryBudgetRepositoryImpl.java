@@ -51,11 +51,26 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
         if (spendCents < 0 || transactionAmountCents < 0) {
             throw new IllegalArgumentException("Invalid authorization budget delta");
         }
+        return applyDelta(locked, spendCents, 1, transactionAmountCents);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public BeneficiaryBudget releaseAllocation(BeneficiaryBudget locked, long spendCents,
+                                               long transactionAmountCents) {
+        if (spendCents < 0 || transactionAmountCents < 0) {
+            throw new IllegalArgumentException("Invalid allocation reversal delta");
+        }
+        return applyDelta(locked, -spendCents, -1, -transactionAmountCents);
+    }
+
+    private BeneficiaryBudget applyDelta(BeneficiaryBudget locked, long spendCents,
+                                         long countDelta, long transactionAmountCents) {
         var key = locked.key();
         return forKey("""
                 UPDATE "idpay-pagamenti".beneficiary_budget
                 SET allocated_spend_cents = allocated_spend_cents + :spendCents,
-                    transaction_count = transaction_count + 1,
+                    transaction_count = transaction_count + :countDelta,
                     total_amount_cents = total_amount_cents + :transactionAmountCents,
                     budget_version = budget_version + 1
                 WHERE initiative_id = :initiativeId
@@ -65,11 +80,12 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
                 RETURNING initial_amount_cents, allocated_spend_cents, transaction_count, budget_version, total_amount_cents
                 """, key)
                 .param("spendCents", spendCents)
+                .param("countDelta", countDelta)
                 .param("transactionAmountCents", transactionAmountCents)
                 .param("version", locked.budgetVersion())
                 .query((rs, rowNum) -> mapBudget(key, rs))
                 .optional()
-                .orElseThrow(() -> new IllegalStateException("Locked budget changed during authorization"));
+                .orElseThrow(() -> new IllegalStateException("Locked budget version changed"));
     }
 
     @Override
