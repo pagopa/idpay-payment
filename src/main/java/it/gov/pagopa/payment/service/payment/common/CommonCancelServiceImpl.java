@@ -14,12 +14,12 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.InternalServerErrorException;
 import it.gov.pagopa.payment.exception.custom.MerchantOrAcquirerNotAllowedException;
-import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.PointOfSaleNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCreationServiceImpl;
+import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeVoidTransaction;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import it.gov.pagopa.payment.utils.RewardConstants;
 import it.gov.pagopa.payment.utils.Utilities;
@@ -53,6 +53,7 @@ public class CommonCancelServiceImpl {
     private final PaymentErrorNotifierService paymentErrorNotifierService;
     private final AuditUtilities auditUtilities;
     private final MerchantConnector merchantConnector;
+    private final StandardBarcodeVoidTransaction barcodeVoid;
     private static final String RESET_TRANSACTION = "RESET_TRANSACTION";
     private static final String CANCEL_TRANSACTION = "CANCEL_TRANSACTION";
 
@@ -66,7 +67,8 @@ public class CommonCancelServiceImpl {
             PaymentErrorNotifierService paymentErrorNotifierService,
             AuditUtilities auditUtilities,
             BarCodeCreationServiceImpl barCodeCreationService,
-            MerchantConnector merchantConnector) {
+            MerchantConnector merchantConnector,
+            StandardBarcodeVoidTransaction barcodeVoid) {
         this.transactionRepository = transactionRepository;
         this.rewardCalculatorConnector = rewardCalculatorConnector;
         this.notifierService = notifierService;
@@ -74,6 +76,7 @@ public class CommonCancelServiceImpl {
         this.auditUtilities = auditUtilities;
         this.barCodeCreationService = barCodeCreationService;
         this.merchantConnector = merchantConnector;
+        this.barcodeVoid = barcodeVoid;
     }
 
     public void cancelTransaction(String initiativeId, String trxId, String merchantId, String acquirerId, String pointOfSaleId) {
@@ -87,17 +90,14 @@ public class CommonCancelServiceImpl {
 
             Transaction transaction = findAndValidateTransaction(initiativeId, trxId, merchantId, acquirerId, pointOfSaleId);
 
-            if (isDeletableImmediately(transaction)) {
-                if (!SyncTrxStatus.INVOICED.equals(transaction.getStatus())) {
-                    transaction.setStatus(SyncTrxStatus.CANCELLED);
-                    transaction.incrementTransactionRevision();
-                    transactionRepository.save(transaction);
+            if (StandardBarcodeVoidTransaction.isStandardBarcode(transaction)) {
+                transaction = barcodeVoid.voidPayment(trxId, transaction.getTrxCode(),
+                        locked -> validateCancelContext(locked, initiativeId, merchantId, acquirerId, pointOfSaleId));
+                if (SyncTrxStatus.AUTHORIZED.equals(transaction.getStatus())) {
+                    handleAuthorizedTransaction(transaction);
                 }
-            } else if (SyncTrxStatus.AUTHORIZED.equals(transaction.getStatus())) {
-                handleAuthorizedTransaction(transaction);
             } else {
-                throw new OperationNotAllowedException(ExceptionCode.TRX_DELETE_NOT_ALLOWED,
-                        "Cannot cancel transaction with transactionId [%s]".formatted(trxId));
+                cancelLegacyTransaction(transaction);
             }
 
             log.info("[TRX_STATUS][CANCELLED][INITIATIVE: {}] The transaction with trxId {} trxCode {}, has been cancelled", transaction.getInitiativeId(), transaction.getId(), transaction.getTrxCode());
@@ -114,6 +114,14 @@ public class CommonCancelServiceImpl {
                 .orElseThrow(() -> new TransactionNotFoundOrExpiredException(
                         TRANSACTION_NOT_FOUND_MESSAGE.formatted(trxId)));
 
+        validateCancelContext(transaction, initiativeId, merchantId, acquirerId, pointOfSaleId);
+        merchantConnector.merchantDetail(merchantId, initiativeId);
+        merchantConnector.getPointOfSale(merchantId, pointOfSaleId, initiativeId);
+        return transaction;
+    }
+
+    private void validateCancelContext(Transaction transaction, String initiativeId, String merchantId, String acquirerId,
+                                       String pointOfSaleId) {
         boolean merchantMismatch = StringUtils.isNotEmpty(merchantId) && !Objects.equals(merchantId, transaction.getMerchantId());
         boolean acquirerMismatch = !Objects.equals(acquirerId, transaction.getAcquirerId());
 
@@ -124,10 +132,6 @@ public class CommonCancelServiceImpl {
         }
 
         validateTransactionContext(transaction, initiativeId, pointOfSaleId);
-        merchantConnector.merchantDetail(merchantId, initiativeId);
-        merchantConnector.getPointOfSale(merchantId, pointOfSaleId, initiativeId);
-
-        return transaction;
     }
 
     private void validateTransactionContext(Transaction transaction, String initiativeId, String pointOfSaleId) {
@@ -144,10 +148,16 @@ public class CommonCancelServiceImpl {
         }
     }
 
-    private boolean isDeletableImmediately(Transaction transaction) {
-        return SyncTrxStatus.CREATED.equals(transaction.getStatus()) ||
-                SyncTrxStatus.IDENTIFIED.equals(transaction.getStatus()) ||
-                SyncTrxStatus.INVOICED.equals(transaction.getStatus());
+    private void cancelLegacyTransaction(Transaction transaction) {
+        if (SyncTrxStatus.CREATED.equals(transaction.getStatus()) || SyncTrxStatus.IDENTIFIED.equals(transaction.getStatus())) {
+            transaction.setStatus(SyncTrxStatus.CANCELLED);
+            transaction.incrementTransactionRevision();
+            transactionRepository.save(transaction);
+        } else if (SyncTrxStatus.AUTHORIZED.equals(transaction.getStatus())) {
+            handleAuthorizedTransaction(transaction);
+        } else if (!SyncTrxStatus.INVOICED.equals(transaction.getStatus())) {
+            throw StandardBarcodeVoidTransaction.notDeletable(transaction.getId());
+        }
     }
 
     private void handleAuthorizedTransaction(Transaction transaction) {

@@ -18,6 +18,10 @@ public interface BeneficiaryBudgetRepository {
     BeneficiaryBudget applyAuthorization(BeneficiaryBudget locked, long spendCents,
                                          int countDelta, long amountDeltaCents);
 
+    /** Reverses recorded deltas and advances the locked budget's version, even for a zero allocation. */
+    BeneficiaryBudget releaseAllocation(BeneficiaryBudget locked, long spendCents,
+                                        int countDelta, long amountDeltaCents);
+
     /**
      * Inserts a new budget or accepts the same initial amount without modifying the existing budget.
      * Runs in a READ COMMITTED write transaction; any existing caller transaction must use
