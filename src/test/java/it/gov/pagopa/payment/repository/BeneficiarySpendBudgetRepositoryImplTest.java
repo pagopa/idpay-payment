@@ -1,7 +1,7 @@
 package it.gov.pagopa.payment.repository;
 
 import it.gov.pagopa.payment.entity.Transaction;
-import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetGrantConflictException;
+import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetAmountConflictException;
 import it.gov.pagopa.payment.model.BeneficiarySpendBudget;
 import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey;
 import jakarta.persistence.EntityManagerFactory;
@@ -82,25 +82,25 @@ class BeneficiarySpendBudgetRepositoryImplTest {
         repository.initialize(otherInitiative, 200);
 
         assertEquals(new BeneficiarySpendBudget(KEY, 500, 0, 0, 0), repository.findByKey(KEY).orElseThrow());
-        assertEquals(900, repository.findByKey(individual).orElseThrow().grantCents());
-        assertEquals(200, repository.findByKey(otherInitiative).orElseThrow().grantCents());
+        assertEquals(900, repository.findByKey(individual).orElseThrow().initialAmountCents());
+        assertEquals(200, repository.findByKey(otherInitiative).orElseThrow().initialAmountCents());
     }
 
     @Test
-    void sameGrantReplayAndConflictingGrantLeaveExistingStateUnchanged() {
+    void replayAndConflictingInitialAmountLeaveExistingStateUnchanged() {
         repository.initialize(KEY, 500);
         allocate();
 
         repository.initialize(KEY, 500);
         assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
 
-        assertThrows(BeneficiarySpendBudgetGrantConflictException.class, () -> repository.initialize(KEY, 501));
+        assertThrows(BeneficiarySpendBudgetAmountConflictException.class, () -> repository.initialize(KEY, 501));
         assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
     }
 
     @ParameterizedTest
     @ValueSource(longs = {500, 501})
-    void concurrentInitializationWaitsForWinnerWithoutOverwritingItsState(long contenderGrant) throws Exception {
+    void concurrentInitializationWaitsForWinnerWithoutOverwritingItsState(long contenderInitialAmountCents) throws Exception {
         var contenderPid = new CompletableFuture<Integer>();
         try (var executor = Executors.newSingleThreadExecutor()) {
             var winner = transaction();
@@ -109,7 +109,7 @@ class BeneficiarySpendBudgetRepositoryImplTest {
                 var pending = executor.submit(() -> transaction().executeWithoutResult(other -> {
                     jdbc.execute("SET LOCAL lock_timeout = '15s'");
                     contenderPid.complete(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                    repository.initialize(KEY, contenderGrant);
+                    repository.initialize(KEY, contenderInitialAmountCents);
                 }));
 
                 assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
@@ -123,11 +123,11 @@ class BeneficiarySpendBudgetRepositoryImplTest {
                 return pending;
             });
 
-            if (contenderGrant == 500) {
+            if (contenderInitialAmountCents == 500) {
                 contender.get(5, TimeUnit.SECONDS);
             } else {
                 var failure = assertThrows(ExecutionException.class, () -> contender.get(5, TimeUnit.SECONDS));
-                assertInstanceOf(BeneficiarySpendBudgetGrantConflictException.class, failure.getCause());
+                assertInstanceOf(BeneficiarySpendBudgetAmountConflictException.class, failure.getCause());
             }
             assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
         }
@@ -158,7 +158,7 @@ class BeneficiarySpendBudgetRepositoryImplTest {
 
     @ParameterizedTest
     @ValueSource(longs = {-1, 501})
-    void databaseRejectsAllocatedSpendOutsideGrant(long spend) {
+    void databaseRejectsAllocatedSpendOutsideInitialAmount(long spend) {
         repository.initialize(KEY, 500);
         assertThrows(DataIntegrityViolationException.class,
                 () -> jdbc.update("UPDATE " + TABLE + " SET allocated_spend_cents = ?", spend));

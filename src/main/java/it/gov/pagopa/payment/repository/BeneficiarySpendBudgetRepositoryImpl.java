@@ -1,6 +1,6 @@
 package it.gov.pagopa.payment.repository;
 
-import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetGrantConflictException;
+import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetAmountConflictException;
 import it.gov.pagopa.payment.model.BeneficiarySpendBudget;
 import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +19,7 @@ import java.util.Optional;
 public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBudgetRepository {
 
     private static final String SELECT = """
-            SELECT grant_cents, allocated_spend_cents, trx_number, budget_version
+            SELECT initial_amount_cents, allocated_spend_cents, trx_number, budget_version
             FROM "idpay-pagamenti".beneficiary_spend_budget
             WHERE initiative_id = :initiativeId
               AND beneficiary_type = :beneficiaryType
@@ -44,24 +44,24 @@ public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBud
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void initialize(BeneficiarySpendBudgetKey key, long grantCents) {
-        if (grantCents < 0) {
-            throw new IllegalArgumentException("grantCents must be nonnegative");
+    public void initialize(BeneficiarySpendBudgetKey key, long initialAmountCents) {
+        if (initialAmountCents < 0) {
+            throw new IllegalArgumentException("initialAmountCents must be nonnegative");
         }
 
         int inserted = forKey("""
                 INSERT INTO "idpay-pagamenti".beneficiary_spend_budget
-                    (initiative_id, beneficiary_type, beneficiary_id, grant_cents)
-                VALUES (:initiativeId, :beneficiaryType, :beneficiaryId, :grantCents)
+                    (initiative_id, beneficiary_type, beneficiary_id, initial_amount_cents)
+                VALUES (:initiativeId, :beneficiaryType, :beneficiaryId, :initialAmountCents)
                 ON CONFLICT (initiative_id, beneficiary_type, beneficiary_id) DO NOTHING
-                """, key).param("grantCents", grantCents).update();
+                """, key).param("initialAmountCents", initialAmountCents).update();
 
         if (inserted == 0) {
             // A separate READ COMMITTED statement sees the concurrent insert after it commits.
             BeneficiarySpendBudget existing = findByKey(key).orElseThrow(
                     () -> new IllegalStateException("Existing beneficiary spend budget is missing after insert conflict"));
-            if (existing.grantCents() != grantCents) {
-                throw new BeneficiarySpendBudgetGrantConflictException();
+            if (existing.initialAmountCents() != initialAmountCents) {
+                throw new BeneficiarySpendBudgetAmountConflictException();
             }
         }
     }
@@ -69,7 +69,7 @@ public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBud
     private Optional<BeneficiarySpendBudget> find(BeneficiarySpendBudgetKey key, String sql) {
         return forKey(sql, key).query((rs, rowNum) -> new BeneficiarySpendBudget(
                 key,
-                rs.getLong("grant_cents"),
+                rs.getLong("initial_amount_cents"),
                 rs.getLong("allocated_spend_cents"),
                 rs.getLong("trx_number"),
                 rs.getLong("budget_version"))).optional();

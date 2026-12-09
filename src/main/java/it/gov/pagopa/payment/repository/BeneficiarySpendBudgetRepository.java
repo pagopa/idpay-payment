@@ -1,6 +1,6 @@
 package it.gov.pagopa.payment.repository;
 
-import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetGrantConflictException;
+import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetAmountConflictException;
 import it.gov.pagopa.payment.model.BeneficiarySpendBudget;
 import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey;
 
@@ -15,9 +15,9 @@ public interface BeneficiarySpendBudgetRepository {
     Optional<BeneficiarySpendBudget> findByKeyForUpdate(BeneficiarySpendBudgetKey key);
 
     /**
-     * Inserts a new budget or accepts the same grant without modifying the existing budget.
+     * Inserts a new budget or accepts the same initial amount without modifying the existing budget.
      *
-     * @throws BeneficiarySpendBudgetGrantConflictException if an existing budget has a different grant
+     * @throws BeneficiarySpendBudgetAmountConflictException if an existing budget has a different initial amount
      */
-    void initialize(BeneficiarySpendBudgetKey key, long grantCents);
+    void initialize(BeneficiarySpendBudgetKey key, long initialAmountCents);
 }
