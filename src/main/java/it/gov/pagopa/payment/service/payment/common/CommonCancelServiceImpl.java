@@ -159,7 +159,7 @@ public class CommonCancelServiceImpl {
 
     private void handleAuthorizedTransaction(Transaction transaction) {
 
-        boolean isReset = transaction.getExtendedAuthorization();
+        boolean isReset = Boolean.TRUE.equals(transaction.getExtendedAuthorization());
         AuthPaymentDTO refund = rewardCalculatorConnector.cancelTransaction(transaction);
 
         if (refund != null) {
@@ -171,7 +171,7 @@ public class CommonCancelServiceImpl {
             transactionRepository.save(transaction);
 
             if (isReset) {
-                Transaction newTrx = barCodeCreationService.createExtendedTransactionPostDelete(new TransactionBarCodeCreationRequest(transaction.getInitiativeId(), transaction.getVoucherAmountCents()), transaction.getChannel(), transaction.getUserId(), transaction.getTrxEndDate());
+                Transaction newTrx = prepareExtendedReset(transaction);
                 newTrx.setTrxCode(transaction.getTrxCode());
                 newTrx.setTrxDate(transaction.getTrxDate());
                 transactionRepository.save(newTrx);
@@ -180,6 +180,12 @@ public class CommonCancelServiceImpl {
         }
 
 
+    }
+
+    private Transaction prepareExtendedReset(Transaction transaction) {
+        return barCodeCreationService.createExtendedTransactionPostDelete(
+                new TransactionBarCodeCreationRequest(transaction.getInitiativeId(), transaction.getVoucherAmountCents()),
+                transaction.getChannel(), transaction.getUserId(), transaction.getTrxEndDate());
     }
 
     private void logCancelTransactionAudit(Transaction transaction, String merchantId, String pointOfSaleId) {

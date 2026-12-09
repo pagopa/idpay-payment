@@ -16,15 +16,18 @@ import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
 import it.gov.pagopa.payment.controller.payment.BeneficiaryBudgetInitializationControllerImpl;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.DecryptCfDTO;
-import it.gov.pagopa.payment.dto.Reward;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
+import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
+import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
+import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
+import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionRejectedException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
@@ -32,7 +35,6 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
-import it.gov.pagopa.payment.model.counters.RewardCounters;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository.Allocation;
@@ -54,6 +56,7 @@ import it.gov.pagopa.payment.service.payment.common.CommonCancelServiceImpl;
 import it.gov.pagopa.payment.service.payment.common.CommonPreAuthServiceImpl;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import it.gov.pagopa.payment.utils.TrxCodeGenUtil;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -83,13 +86,19 @@ import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
+import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.AMOUNT_NOT_VALID;
+import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.TRX_DELETE_NOT_ALLOWED;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.PF;
 import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
@@ -126,6 +135,7 @@ class BarcodeRewardIntegrationPostgresTest {
     @Autowired private BarcodeAuthorizationTransaction authorization;
     @Autowired private BarcodeCancellationTransaction barcodeCancellation;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private EntityManager entityManager;
 
     private final BarcodeRewardPolicyRepository policies = mock(BarcodeRewardPolicyRepository.class);
     private final RewardRuleRepository rules = mock(RewardRuleRepository.class);
@@ -289,6 +299,197 @@ class BarcodeRewardIntegrationPostgresTest {
         verifyNoInteractions(calculator, scheduler, notifier);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = PolicyCase.class, names = {"INDIVIDUAL_CAP", "HOUSEHOLD_FLAT"})
+    void standardAndCaplessExtendedBarcodesShareTheLiveBeneficiaryBudget(PolicyCase scenario) throws Exception {
+        publish(scenario);
+        String extendedUser = scenario.type == NF ? ONBOARDED_USER : scenario.user();
+        when(wallet.getWallet(scenario.id(), extendedUser)).thenReturn(
+                WalletDTO.builder().familyId(scenario.family()).amountCents(0L).build());
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        long standardReward = scenario == PolicyCase.HOUSEHOLD_FLAT ? 40L : scenario.reward;
+        Long standardCap = scenario == PolicyCase.HOUSEHOLD_FLAT ? 40L : scenario.selectedCapCents;
+        var standard = issue(owned, scenario, standardCap);
+        var extended = issueExtended(owned, scenario, extendedUser, null);
+        var before = payments.findById(extended.getId()).orElseThrow();
+        assertTrue(before.getExtendedAuthorization());
+        assertNull(before.getVoucherAmountCents());
+        assertNull(extended.getVoucherAmountCents());
+        assertEquals(Duration.between(before.getTrxDate(), before.getTrxEndDate()).getSeconds(),
+                extended.getTrxExpirationSeconds());
+        var initialPreview = owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L);
+        assertEquals(SyncTrxStatus.REWARDED, initialPreview.getStatus());
+        assertEquals(INITIAL_AMOUNT_CENTS, initialPreview.getRewardCents());
+        assertBudget(scenario, 0, 0, 0, 0);
+        var afterPreview = payments.findById(extended.getId()).orElseThrow();
+        assertEquals(SyncTrxStatus.CREATED, afterPreview.getStatus());
+        assertNull(afterPreview.getAmountCents());
+        assertTrue(allocation(extended).isEmpty());
+        assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
+
+        assertEquals(standardReward, authorize(owned, scenario, standard).getRewardCents());
+        long remaining = INITIAL_AMOUNT_CENTS - standardReward;
+        assertBudget(scenario, standardReward, 1, 1, 200);
+        var remainingPreview = owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L);
+        assertEquals(SyncTrxStatus.REWARDED, remainingPreview.getStatus());
+        assertEquals(remaining, remainingPreview.getRewardCents());
+        assertBudget(scenario, standardReward, 1, 1, 200);
+        assertEquals(remaining, authorize(owned, scenario, extended).getRewardCents());
+        assertNull(payments.findById(extended.getId()).orElseThrow().getVoucherAmountCents());
+        assertEquals(new Allocation(scenario.key(), remaining, 200), allocation(extended).orElseThrow());
+        assertBudget(scenario, INITIAL_AMOUNT_CENTS, 2, 2, 400);
+
+        var exhausted = issueExtended(owned, scenario, extendedUser, null);
+        var exhaustedPreview = owned.auth.previewPayment(scenario.id(), exhausted.getTrxCode(), Map.of(), 200L);
+        assertEquals(SyncTrxStatus.REJECTED, exhaustedPreview.getStatus());
+        assertEquals(0L, exhaustedPreview.getRewardCents());
+        assertBudget(scenario, INITIAL_AMOUNT_CENTS, 2, 2, 400);
+        assertThrows(BudgetExhaustedException.class, () -> authorize(owned, scenario, exhausted));
+        assertTrue(allocation(exhausted).isEmpty());
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_REJECTED"), eventTypes(exhausted));
+        assertBudget(scenario, INITIAL_AMOUNT_CENTS, 2, 2, 400);
+        verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PolicyCase.class, names = {"INDIVIDUAL_CAP", "HOUSEHOLD_FLAT"})
+    void extendedCancellationReversesItsAllocationAndReissuesOnlyOnce(PolicyCase scenario) throws Exception {
+        publish(scenario);
+        String extendedUser = scenario.type == NF ? ONBOARDED_USER : scenario.user();
+        when(wallet.getWallet(scenario.id(), extendedUser)).thenReturn(
+                WalletDTO.builder().familyId(scenario.family()).amountCents(0L).build());
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var extended = issueExtended(owned, scenario, extendedUser, null);
+        assertEquals(INITIAL_AMOUNT_CENTS, authorize(owned, scenario, extended).getRewardCents());
+        var original = payments.findById(extended.getId()).orElseThrow();
+        var changedFamily = new BeneficiaryBudgetKey(scenario.id(), NF, "changed-family");
+        if (scenario.type == NF) {
+            budgets.initialize(changedFamily, INITIAL_AMOUNT_CENTS);
+            jdbc.update("UPDATE " + SCHEMA + "transaction SET \"familyId\" = ? WHERE id = ?",
+                    changedFamily.beneficiaryId(), extended.getId());
+        }
+
+        var rollback = new IllegalStateException("rollback after replacement flush");
+        var tx = new TransactionTemplate(transactionManager);
+        assertSame(rollback, assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(ignored -> {
+            cancel(owned, scenario, extended);
+            entityManager.flush();
+            assertNotEquals(extended.getId(), activeBarcode(scenario, extended).getId());
+            throw rollback;
+        })));
+        assertEquals(SyncTrxStatus.AUTHORIZED, payments.findById(extended.getId()).orElseThrow().getStatus());
+        assertBudget(scenario, INITIAL_AMOUNT_CENTS, 1, 1, 200);
+        assertEquals(new Allocation(scenario.key(), INITIAL_AMOUNT_CENTS, 200), allocation(extended).orElseThrow());
+
+        cancel(owned, scenario, extended);
+        assertEquals(SyncTrxStatus.CANCELLED, payments.findById(extended.getId()).orElseThrow().getStatus());
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_AUTHORIZED", "TRANSACTION_CANCELLED"), eventTypes(extended));
+        assertBudget(scenario, 0, 0, 2, 0);
+        var replacement = activeBarcode(scenario, extended);
+        assertNotEquals(extended.getId(), replacement.getId());
+        assertEquals(original.getTrxCode(), replacement.getTrxCode());
+        assertEquals(original.getUserId(), replacement.getUserId());
+        assertEquals(original.getTrxDate(), replacement.getTrxDate());
+        assertEquals(original.getTrxEndDate(), replacement.getTrxEndDate());
+        assertNull(replacement.getVoucherAmountCents());
+        assertTrue(replacement.getExtendedAuthorization());
+        var retry = assertThrows(OperationNotAllowedException.class, () -> cancel(owned, scenario, extended));
+        assertEquals(TRX_DELETE_NOT_ALLOWED, retry.getCode());
+        assertEquals(2, payments.count());
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_AUTHORIZED", "TRANSACTION_CANCELLED"),
+                eventTypes(extended));
+        assertBudget(scenario, 0, 0, 2, 0);
+        if (scenario.type == NF) {
+            assertEquals(new BeneficiaryBudget(changedFamily, INITIAL_AMOUNT_CENTS, 0, 0, 0, 0),
+                    budgets.findByKey(changedFamily).orElseThrow());
+        }
+        verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    @Test
+    void caplessExtendedAuthorizationUsesRemainingBalanceAfterWaitingForStandardSpend() throws Exception {
+        var scenario = PolicyCase.INDIVIDUAL_CAP;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var extended = issueExtended(owned, scenario, scenario.user(), null);
+        var standard = issue(owned, scenario);
+        assertEquals(INITIAL_AMOUNT_CENTS,
+                owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L).getRewardCents());
+        assertBudget(scenario, 0, 0, 0, 0);
+        assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
+        var backend = new CompletableFuture<Integer>();
+        var tx = new TransactionTemplate(transactionManager);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var waiting = tx.execute(ignored -> {
+                assertEquals(70L, authorize(owned, scenario, standard).getRewardCents());
+                var contender = executor.submit(() -> tx.execute(other -> {
+                    jdbc.execute("SET LOCAL lock_timeout = '15s'");
+                    backend.complete(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+                    return authorize(owned, scenario, extended);
+                }));
+                assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+                    int pid = backend.get(5, TimeUnit.SECONDS);
+                    while (!Boolean.TRUE.equals(jdbc.queryForObject(
+                            "SELECT cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid))) {
+                        Thread.sleep(20);
+                    }
+                });
+                return contender;
+            });
+            assertEquals(30L, waiting.get(5, TimeUnit.SECONDS).getRewardCents());
+        }
+        assertBudget(scenario, 100, 2, 2, 400);
+        assertEquals(new Allocation(scenario.key(), 30, 200), allocation(extended).orElseThrow());
+        assertNull(payments.findById(extended.getId()).orElseThrow().getVoucherAmountCents());
+        cancel(owned, scenario, extended);
+        assertNull(activeBarcode(scenario, extended).getVoucherAmountCents());
+        assertBudget(scenario, 70, 1, 3, 200);
+        assertEquals(30L,
+                owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L).getRewardCents());
+        assertBudget(scenario, 70, 1, 3, 200);
+        verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    @Test
+    void extendedBarcodeWithoutCurrentPolicyFailsClosed() {
+        var scenario = PolicyCase.INDIVIDUAL_CAP;
+        publish(scenario);
+        var extended = issueExtended(owned, scenario, scenario.user(), 70L);
+        when(policies.getPublishedPolicy(scenario.id())).thenThrow(new IllegalStateException("No published rule"));
+        assertPolicyUnavailable(() ->
+                owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L));
+        assertPolicyUnavailable(() -> authorize(owned, scenario, extended));
+        assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
+        verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    @Test
+    void extendedIssuancePreservesZeroCapButPaymentSpendingRejectsIt() throws Exception {
+        var scenario = PolicyCase.INDIVIDUAL_CAP;
+        publish(scenario);
+        var extended = issueExtended(owned, scenario, scenario.user(), 0L);
+        assertEquals(0L, extended.getVoucherAmountCents());
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        assertEquals(AMOUNT_NOT_VALID, assertThrows(TransactionInvalidException.class,
+                () -> owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L)).getCode());
+        assertEquals(AMOUNT_NOT_VALID, assertThrows(TransactionInvalidException.class,
+                () -> authorize(owned, scenario, extended)).getCode());
+        assertBudget(scenario, 0, 0, 0, 0);
+        assertTrue(allocation(extended).isEmpty());
+        assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
+        assertEquals(SyncTrxStatus.CREATED, payments.findById(extended.getId()).orElseThrow().getStatus());
+        verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    private Transaction activeBarcode(PolicyCase scenario, TransactionBarCodeResponse barcode) {
+        return payments.findByTrxCodeAndInitiativeIdAndStatusNot(barcode.getTrxCode(), scenario.id(), SyncTrxStatus.CANCELLED)
+                .orElseThrow();
+    }
+
+    private void cancel(Commands commands, PolicyCase scenario, TransactionBarCodeResponse barcode) {
+        commands.cancel.cancelTransaction(scenario.id(), barcode.getId(), MERCHANT, ACQUIRER, POS);
+    }
+
     private Commands commands(BarcodeBudgetPolicyService policyService) {
         var preAuth = new CommonPreAuthServiceImpl(5, payments, calculator, audit, wallet);
         var common = new CommonAuthServiceImpl(payments, calculator, audit, wallet, preAuth, scheduler) {};
@@ -339,8 +540,17 @@ class BarcodeRewardIntegrationPostgresTest {
     }
 
     private TransactionBarCodeResponse issue(Commands commands, PolicyCase scenario) {
-        return commands.creation.createTransaction(new TransactionBarCodeCreationRequest(scenario.id(),
-                scenario.selectedCapCents), TRX_CHANNEL_BARCODE, scenario.user());
+        return issue(commands, scenario, scenario.selectedCapCents);
+    }
+
+    private TransactionBarCodeResponse issue(Commands commands, PolicyCase scenario, Long cap) {
+        return commands.creation.createTransaction(new TransactionBarCodeCreationRequest(scenario.id(), cap),
+                TRX_CHANNEL_BARCODE, scenario.user());
+    }
+
+    private TransactionBarCodeResponse issueExtended(Commands commands, PolicyCase scenario, String user, Long cap) {
+        return commands.creation.createExtendedTransaction(new TransactionBarCodeCreationRequest(scenario.id(), cap),
+                TRX_CHANNEL_BARCODE, user);
     }
 
     private void preview(PolicyCase scenario, TransactionBarCodeResponse barcode) {
@@ -350,15 +560,6 @@ class BarcodeRewardIntegrationPostgresTest {
     private AuthPaymentDTO authorize(Commands commands, PolicyCase scenario, TransactionBarCodeResponse barcode) {
         return commands.auth.authPayment(scenario.id(), barcode.getTrxCode(), AuthBarCodePaymentDTO.builder()
                 .amountCents(200L).additionalProperties(scenario.product()).build(), MERCHANT, POS, ACQUIRER);
-    }
-
-    private static AuthPaymentDTO calculatorReward(PolicyCase scenario) {
-        var counters = RewardCounters.builder().version(1L).initiativeBudgetCents(900L)
-                .totalRewardCents(33L).trxNumber(1L).totalAmountCents(200L).build();
-        var reward = new Reward(scenario.id(), "org", 33L);
-        reward.setCounters(counters);
-        return AuthPaymentDTO.builder().initiativeId(scenario.id()).status(SyncTrxStatus.REWARDED).rewardCents(33L)
-                .rejectionReasons(List.of()).counters(counters).rewards(Map.of(scenario.id(), reward)).build();
     }
 
     private void assertBudget(PolicyCase scenario, long spent, long count, long version, long totalAmount) {

@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.AMOUNT_NOT_VALID;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 import static org.junit.jupiter.api.Assertions.*;
@@ -239,6 +240,37 @@ class BarcodeBudgetFlowTest {
 
         var service = preview();
         assertEquals(300L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
+        verify(budgets).findByKey(KEY);
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
+    void caplessExtendedPreviewUsesRemainingBudgetWithoutPersistingACap() {
+        var transaction = stubTransaction(true);
+        transaction.setVoucherAmountCents(null);
+        stubPublication(REVISION, null);
+        stubBudget(500);
+        when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
+
+        var result = preview().previewPayment(ID, CODE, Map.of(), 1_000L);
+
+        assertEquals(500L, result.getRewardCents());
+        assertNull(transaction.getVoucherAmountCents());
+        verify(budgets).findByKey(KEY);
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
+    void standardPreviewStillRequiresAStoredVoucherCap() {
+        var transaction = stubTransaction(false);
+        transaction.setVoucherAmountCents(null);
+        stubPublication(REVISION, null);
+        stubBudget(500);
+
+        var error = assertThrows(TransactionInvalidException.class,
+                () -> preview().previewPayment(ID, CODE, Map.of(), 1_000L));
+
+        assertEquals(AMOUNT_NOT_VALID, error.getCode());
         verify(budgets).findByKey(KEY);
         verifyNoInteractions(calculator);
     }

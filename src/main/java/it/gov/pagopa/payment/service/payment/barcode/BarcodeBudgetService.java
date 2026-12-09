@@ -10,6 +10,7 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -72,11 +73,22 @@ class BarcodeBudgetService {
     }
 
     static Evaluation evaluateReward(BarcodeRewardPolicy policy, long amountCents, String productType,
-                                     BeneficiaryBudget budget, Long voucherCap) {
-        if (voucherCap == null || voucherCap <= 0) {
+                                     BeneficiaryBudget budget, Long voucherCap, boolean extendedAuthorization) {
+        if (voucherCap != null && voucherCap <= 0) {
             throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The stored voucher amount must be positive");
         }
+        if (voucherCap == null && !extendedAuthorization) {
+            throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The stored voucher amount must be positive");
+        }
+        var evaluatorBudget = toEvaluatorBudget(budget);
+        if (voucherCap == null) {
+            long availableCents = evaluatorBudget.availableCents();
+            if (availableCents == 0) {
+                return new Evaluation(Outcome.BUDGET_EXHAUSTED, 0, 0);
+            }
+            voucherCap = availableCents;
+        }
         return BarcodeRewardEvaluator.evaluate(
-                policy, amountCents, productType, toEvaluatorBudget(budget), new Voucher(voucherCap));
+                policy, amountCents, productType, evaluatorBudget, new Voucher(voucherCap));
     }
 }
