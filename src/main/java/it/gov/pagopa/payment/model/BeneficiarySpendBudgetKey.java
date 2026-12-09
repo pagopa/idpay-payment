@@ -8,7 +8,7 @@ public record BeneficiarySpendBudgetKey(
         String beneficiaryId) {
 
     public enum BeneficiaryType {
-        INDIVIDUAL,
+        PF,
         NF
     }
 
@@ -22,7 +22,7 @@ public record BeneficiarySpendBudgetKey(
             String initiativeId, BeneficiaryType beneficiaryType, String userId, String familyId) {
         Objects.requireNonNull(beneficiaryType, "beneficiaryType is required");
         String beneficiaryId = switch (beneficiaryType) {
-            case INDIVIDUAL -> requireId(userId, "userId");
+            case PF -> requireId(userId, "userId");
             case NF -> requireId(familyId, "familyId");
         };
         return new BeneficiarySpendBudgetKey(initiativeId, beneficiaryType, beneficiaryId);

@@ -6,16 +6,16 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.NF;
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.INDIVIDUAL;
+import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.PF;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class BeneficiarySpendBudgetKeyTest {
 
     @Test
-    void resolvesIndividualByUserIdAndNfByFamilyId() {
-        assertEquals(new BeneficiarySpendBudgetKey("initiative", INDIVIDUAL, "user-1"),
-                BeneficiarySpendBudgetKey.resolve("initiative", INDIVIDUAL, "user-1", "family"));
+    void resolvesPfByUserIdAndNfByFamilyId() {
+        assertEquals(new BeneficiarySpendBudgetKey("initiative", PF, "user-1"),
+                BeneficiarySpendBudgetKey.resolve("initiative", PF, "user-1", "family"));
 
         var familyKey = new BeneficiarySpendBudgetKey("initiative", NF, "family");
         assertEquals(familyKey, BeneficiarySpendBudgetKey.resolve("initiative", NF, "user-1", "family"));

@@ -44,7 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.NF;
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.INDIVIDUAL;
+import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.PF;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
@@ -72,7 +72,7 @@ class BeneficiarySpendBudgetRepositoryImplTest {
 
     @Test
     void initializesBudgetsByFullKeyAndReturnsEmptyForMissingBudget() {
-        var individual = new BeneficiarySpendBudgetKey("initiative", INDIVIDUAL, "id");
+        var individual = new BeneficiarySpendBudgetKey("initiative", PF, "id");
         var otherInitiative = new BeneficiarySpendBudgetKey("other", NF, "id");
         assertTrue(repository.findByKey(KEY).isEmpty());
         transaction().executeWithoutResult(status -> assertTrue(repository.findByKeyForUpdate(KEY).isEmpty()));
