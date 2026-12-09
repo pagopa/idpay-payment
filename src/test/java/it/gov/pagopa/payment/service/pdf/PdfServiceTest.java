@@ -397,6 +397,33 @@ class PdfServiceTest {
     }
 
     @Test
+    void createPreauthPdf_whenTransactionIsRevoked_shouldGeneratePdf() {
+        String transactionId = "REVOKED_TRX_ID";
+        String trxCode = "REVOKEDCODE001";
+        String userId = "USER_ID_FOR_DECRYPT";
+        Transaction transaction = createMockTransactionInProgress(
+                transactionId, trxCode, userId, 3000L, 10000L, "Prodotto Test");
+        transaction.setStatus(SyncTrxStatus.REVOKED);
+        Map<String, String> properties = new HashMap<>(transaction.getAdditionalProperties());
+        properties.put("productGtin", "123456789012");
+        transaction.setAdditionalProperties(properties);
+        when(transactionRepository.findById(transactionId)).thenReturn(Optional.of(transaction));
+        when(decryptRestConnector.getPiiByToken(userId))
+                .thenReturn(new DecryptCfDTO("MRARSS80A01H501Z"));
+
+        ReportDTOWithTrxCode result = newService().createPreauthPdf("INITIATIVEID1", transactionId);
+
+        assertNotNull(result);
+        assertEquals(trxCode, result.getTrxCode());
+        byte[] pdfBytes = Base64.getDecoder().decode(result.getData());
+        assertTrue(new String(pdfBytes, 0, Math.min(5, pdfBytes.length),
+                StandardCharsets.ISO_8859_1).startsWith("%PDF-"));
+        assertEquals(SyncTrxStatus.REVOKED, transaction.getStatus());
+        verify(transactionRepository).findById(transactionId);
+        verifyNoMoreInteractions(transactionRepository);
+    }
+
+    @Test
     void createPreauthPdf_whenTransactionNotFound_shouldThrowException() {
         String initiativeId = "INITIATIVEID1";
         String transactionId = "NON_EXISTENT_TRX_ID";
