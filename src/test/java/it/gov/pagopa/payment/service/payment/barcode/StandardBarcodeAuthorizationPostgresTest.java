@@ -361,7 +361,7 @@ class StandardBarcodeAuthorizationPostgresTest {
             independent.executeWithoutResult(winner -> authorization.authorize(payment, perBarcode()));
             assertEquals(SyncTrxStatus.CREATED, stale.getStatus());
             barcodeVoid.voidPayment(payment.id(), payment.trxCode(),
-                    locked -> assertEquals(SyncTrxStatus.AUTHORIZED, locked.getStatus()));
+                    locked -> assertEquals(SyncTrxStatus.AUTHORIZED, locked.getStatus()), null);
             entityManager.flush();
             assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 2, 0), budget());
             assertTrue(eventTypes(payment.id()).contains("TRANSACTION_CANCELLED"));
@@ -382,9 +382,9 @@ class StandardBarcodeAuthorizationPostgresTest {
 
         var ownership = new BarcodeBudgetOwnershipProperties(true, Map.of("initiative",
                 new BarcodeBudgetOwnershipProperties.Initiative(PAYMENT, Instant.EPOCH, PER_BARCODE)));
-        var enabledVoid = new StandardBarcodeVoidTransaction(authorization, allocationRepository, budgets, ownership);
+        var enabledVoid = new StandardBarcodeVoidTransaction(authorization, allocationRepository, budgets, ownership, entityManager);
         var error = assertThrows(ClientExceptionWithBody.class, () -> transaction().executeWithoutResult(
-                outer -> enabledVoid.voidPayment(payment.id(), payment.trxCode(), locked -> {})));
+                outer -> enabledVoid.voidPayment(payment.id(), payment.trxCode(), locked -> {}, null)));
         assertEquals("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", error.getCode());
         assertEquals(new BeneficiaryBudget(KEY, 100, 80, 1, 1, 200), budget());
         assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CREATED"), eventTypes(payment.id()));

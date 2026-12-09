@@ -79,7 +79,8 @@ class StandardBarcodeAuthorizationTransaction {
         Evaluation live = evaluate(owned, payment, enriched, budget);
 
         boolean sameVersion = false;
-        if (owned.voucherMode() == LEGACY) {
+        boolean legacy = usesLegacyVoucher(owned, payment);
+        if (legacy) {
             if (expected.rejected() != null) {
                 return reject(payment, enriched, now, rejectionReasons(expected.rejected(), true));
             }
@@ -94,11 +95,11 @@ class StandardBarcodeAuthorizationTransaction {
             }
         }
         if (live.outcome() != Outcome.REWARDED) {
-            if (owned.voucherMode() == LEGACY && !sameVersion && live.outcome() == Outcome.TRX_RULE_TRXCOUNT_FAIL) {
+            if (legacy && !sameVersion && live.outcome() == Outcome.TRX_RULE_TRXCOUNT_FAIL) {
                 var committed = allocate(payment, budget, 0, live.countDelta(), 0);
                 payment.setCounterVersion(committed.budgetVersion());
             }
-            return reject(payment, enriched, now, rejectionReasons(live.outcome(), owned.voucherMode() == LEGACY));
+            return reject(payment, enriched, now, rejectionReasons(live.outcome(), legacy));
         }
 
         boolean usesPreflightReward = sameVersion && Objects.equals(expected.rewardCents(), live.rewardCents());
@@ -152,18 +153,31 @@ class StandardBarcodeAuthorizationTransaction {
                 && (payment.getStatus() == SyncTrxStatus.CREATED || payment.getStatus() == SyncTrxStatus.IDENTIFIED);
     }
 
+    boolean hasAllocation(String id) {
+        return allocations.findByTransactionId(id).isPresent();
+    }
+
+    static boolean usesLegacyVoucher(OwnedPolicy owned, Transaction payment) {
+        return Boolean.TRUE.equals(payment.getExtendedAuthorization()) || owned.voucherMode() == LEGACY;
+    }
+
     static Evaluation evaluate(OwnedPolicy owned, Transaction payment, Transaction enriched, BeneficiaryBudget budget) {
+        return evaluate(owned, payment, enriched.getAmountCents(), enriched.getProductType(), budget, null);
+    }
+
+    static Evaluation evaluate(OwnedPolicy owned, Transaction payment, long amount, String productType,
+                               BeneficiaryBudget budget, Long previousReward) {
         Long cap = payment.getVoucherAmountCents();
         Voucher voucher;
-        if (owned.voucherMode() == LEGACY) {
-            voucher = new LegacyVoucher(cap, null);
+        if (usesLegacyVoucher(owned, payment)) {
+            voucher = new LegacyVoucher(cap, previousReward);
         } else {
             if (cap == null || cap <= 0) {
                 throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The stored voucher amount must be positive");
             }
             voucher = new PerBarcodeVoucher(cap);
         }
-        return BarcodeRewardEvaluator.evaluate(owned.policy(), enriched.getAmountCents(), enriched.getProductType(),
+        return BarcodeRewardEvaluator.evaluate(owned.policy(), amount, productType,
                 StandardBarcodeBudgetService.toEvaluatorBudget(budget), voucher);
     }
 

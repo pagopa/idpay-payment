@@ -21,12 +21,21 @@ public class BarcodeBudgetPolicyService {
         return ownership.enabled();
     }
 
-    OwnedPolicy requirePaymentPolicy(String initiativeId) {
+    private BarcodeBudgetOwnershipProperties.Initiative requireOwnership(String initiativeId) {
         var initiative = ownership.initiatives().get(initiativeId);
         if (initiative == null) {
             throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_OWNER_UNKNOWN",
                     "Initiative budget ownership is not configured");
         }
+        return initiative;
+    }
+
+    boolean isPaymentOwned(String initiativeId) {
+        return requireOwnership(initiativeId).owner() == Owner.PAYMENT;
+    }
+
+    OwnedPolicy requirePaymentPolicy(String initiativeId) {
+        var initiative = requireOwnership(initiativeId);
         if (initiative.owner() != Owner.PAYMENT) {
             throw new ClientExceptionWithBody(HttpStatus.FORBIDDEN, "PAYMENT_BARCODE_BUDGET_NOT_OWNED",
                     "Payment does not own the initiative budget");

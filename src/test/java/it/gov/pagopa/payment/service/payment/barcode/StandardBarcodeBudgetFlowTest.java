@@ -178,13 +178,13 @@ class StandardBarcodeBudgetFlowTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void enabledExtendedAndDisabledStandardPreviewStillUseCalculator(boolean extended) {
+    void calculatorOwnedExtendedAndDisabledStandardPreviewStillUseCalculator(boolean extended) {
         var trx = stubTransaction(extended);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().build());
         when(calculator.previewTransaction(trx)).thenReturn(AuthPaymentDTO.builder().rewardCents(33L).build());
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var service = preview(extended ? Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)) : Map.of());
+        var service = preview(extended ? Map.of(ID, new Initiative(Owner.CALCULATOR, null, null)) : Map.of());
         assertEquals(33L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
         verifyNoInteractions(policies, budgets);
     }
@@ -273,7 +273,7 @@ class StandardBarcodeBudgetFlowTest {
         var validation = new BarCodeAdditionalPropertiesValidationResolver(
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
         return new BarCodeAuthPaymentServiceImpl(null, null, transactions, commonAuth, decrypt, validation,
-                inputs(ownership, commonAuth), null, audit);
+                inputs(ownership, commonAuth), mock(StandardBarcodeAuthorizationTransaction.class), audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {

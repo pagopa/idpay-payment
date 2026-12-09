@@ -3,6 +3,7 @@ package it.gov.pagopa.payment.service.payment.barcode;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
+import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
@@ -23,13 +24,23 @@ class StandardBarcodeBudgetService {
     private final BeneficiaryBudgetRepository budgets;
     private final CommonAuthServiceImpl commonAuth;
 
-    boolean appliesTo(String channel, Boolean extendedAuthorization) {
-        return Boolean.FALSE.equals(extendedAuthorization) && TRX_CHANNEL_BARCODE.equals(channel) && policies.isEnabled();
+    boolean appliesToStandardIssuance(String channel) {
+        return TRX_CHANNEL_BARCODE.equals(channel) && policies.isEnabled();
     }
 
-    OwnedPolicy requirePolicy(String initiativeId) {
+    boolean appliesToSpend(Transaction payment) {
+        if (!TRX_CHANNEL_BARCODE.equals(payment.getChannel()) || !policies.isEnabled()) {
+            return false;
+        }
+        if (Boolean.TRUE.equals(payment.getExtendedAuthorization())) {
+            return policies.isPaymentOwned(payment.getInitiativeId());
+        }
+        return Boolean.FALSE.equals(payment.getExtendedAuthorization());
+    }
+
+    OwnedPolicy requirePolicy(String initiativeId, boolean extended) {
         OwnedPolicy owned = policies.requirePaymentPolicy(initiativeId);
-        if (owned.voucherMode() == VoucherMode.PER_BARCODE
+        if (!extended && owned.voucherMode() == VoucherMode.PER_BARCODE
                 && (owned.policy().productCapsCents() != null || owned.policy().countRange() != null)) {
             throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE",
                     "Published barcode reward policy does not support the configured voucher mode");
