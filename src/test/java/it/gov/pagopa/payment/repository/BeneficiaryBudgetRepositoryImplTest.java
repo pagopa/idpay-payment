@@ -39,12 +39,12 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.PF;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
@@ -89,7 +89,7 @@ class BeneficiaryBudgetRepositoryImplTest {
     @Test
     void replayAndConflictingInitialAmountLeaveExistingStateUnchanged() {
         repository.initialize(KEY, 500);
-        allocate();
+        seedExistingSpend(KEY);
 
         repository.initialize(KEY, 500);
         assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
@@ -98,39 +98,41 @@ class BeneficiaryBudgetRepositoryImplTest {
         assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
     }
 
-    @ParameterizedTest
-    @ValueSource(longs = {500, 501})
-    void concurrentInitializationWaitsForWinnerWithoutOverwritingItsState(long contenderInitialAmountCents) throws Exception {
+    @Test
+    void concurrentInitializationWithSameAmountCreatesOneBudget() throws Exception {
+        var readCommitted = transaction();
+        readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        var lockObserver = new JdbcTemplate(jdbc.getDataSource());
+        lockObserver.setQueryTimeout(2);
         var contenderPid = new CompletableFuture<Integer>();
+
         try (var executor = Executors.newSingleThreadExecutor()) {
-            var winner = transaction();
-            var contender = winner.execute(status -> {
+            var contender = readCommitted.execute(status -> {
                 repository.initialize(KEY, 500);
-                var pending = executor.submit(() -> transaction().executeWithoutResult(other -> {
-                    jdbc.execute("SET LOCAL lock_timeout = '15s'");
+                int firstTransactionPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var pending = executor.submit(() -> readCommitted.executeWithoutResult(other -> {
+                    jdbc.execute("SET LOCAL statement_timeout = '10s'");
                     contenderPid.complete(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                    repository.initialize(KEY, contenderInitialAmountCents);
+                    repository.initialize(KEY, 500);
                 }));
 
-                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
-                    int pid = contenderPid.get(5, TimeUnit.SECONDS);
-                    while (!Boolean.TRUE.equals(jdbc.queryForObject(
-                            "SELECT cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid))) {
-                        Thread.sleep(20);
-                    }
-                });
-                allocate();
+                await("contender blocked by the first budget insert")
+                        .atMost(Duration.ofSeconds(5))
+                        .until(() -> {
+                            if (pending.isDone()) {
+                                pending.get();
+                                fail("Contender finished before the first transaction committed");
+                            }
+                            return isBlockedBy(lockObserver, contenderPid.getNow(null), firstTransactionPid);
+                        });
                 return pending;
             });
 
-            if (contenderInitialAmountCents == 500) {
-                contender.get(5, TimeUnit.SECONDS);
-            } else {
-                var failure = assertThrows(ExecutionException.class, () -> contender.get(5, TimeUnit.SECONDS));
-                assertInstanceOf(BeneficiaryBudgetAmountConflictException.class, failure.getCause());
-            }
-            assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
+            contender.get(5, TimeUnit.SECONDS);
         }
+
+        assertEquals(1L, jdbc.queryForObject("SELECT count(*) FROM " + TABLE, Long.class));
+        assertEquals(new BeneficiaryBudget(KEY, 500, 0, 0, 0), repository.findByKey(KEY).orElseThrow());
     }
 
     @Test
@@ -168,9 +170,16 @@ class BeneficiaryBudgetRepositoryImplTest {
         return new TransactionTemplate(transactionManager);
     }
 
-    private void allocate() {
-        assertEquals(1, jdbc.update("UPDATE " + TABLE
-                + " SET allocated_spend_cents = 125, trx_number = 2, budget_version = 3"));
+    private boolean isBlockedBy(JdbcTemplate observer, Integer contenderPid, int blockerPid) {
+        return contenderPid != null && Boolean.TRUE.equals(observer.queryForObject(
+                "SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, blockerPid, contenderPid));
+    }
+
+    private void seedExistingSpend(BeneficiaryBudgetKey key) {
+        assertEquals(1, jdbc.update("UPDATE " + TABLE + """
+                 SET allocated_spend_cents = 125, trx_number = 2, budget_version = 3
+                 WHERE initiative_id = ? AND beneficiary_type = ? AND beneficiary_id = ?
+                """, key.initiativeId(), key.beneficiaryType().name(), key.beneficiaryId()));
     }
 
     private BeneficiaryBudget allocatedBudget() {

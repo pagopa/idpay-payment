@@ -16,6 +16,8 @@ public interface BeneficiaryBudgetRepository {
 
     /**
      * Inserts a new budget or accepts the same initial amount without modifying the existing budget.
+     * Runs in a READ COMMITTED write transaction; any existing caller transaction must use
+     * that isolation level so the conflict lookup can see a concurrently committed budget.
      *
      * @throws BeneficiaryBudgetAmountConflictException if an existing budget has a different initial amount
      */

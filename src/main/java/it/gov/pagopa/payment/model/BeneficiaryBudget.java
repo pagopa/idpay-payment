@@ -4,6 +4,6 @@ public record BeneficiaryBudget(
         BeneficiaryBudgetKey key,
         long initialAmountCents,
         long allocatedSpendCents,
-        long trxNumber,
+        long transactionCount,
         long budgetVersion) {
 }
