@@ -19,7 +19,7 @@ public class TrxFiltersDTO {
     );
 
     public static final List<String> REWARDED_ALLOWED_STATUSES = List.of(
-            "AUTHORIZED", "CAPTURED"
+            "AUTHORIZED", "CAPTURED", "REVOKED"
     );
 
     private List<String> statuses;
