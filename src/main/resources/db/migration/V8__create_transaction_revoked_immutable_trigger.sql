@@ -15,5 +15,5 @@ CREATE TRIGGER trg_transaction_revoked_immutable
     BEFORE UPDATE
     ON "idpay-pagamenti".transaction
     FOR EACH ROW
-    WHEN OLD.status = 'REVOKED'
+    WHEN (OLD.status = 'REVOKED')
     EXECUTE FUNCTION "idpay-pagamenti".fn_transaction_revoked_immutable();
