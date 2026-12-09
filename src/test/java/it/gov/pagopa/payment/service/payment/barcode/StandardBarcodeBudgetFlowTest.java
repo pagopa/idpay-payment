@@ -197,19 +197,19 @@ class StandardBarcodeBudgetFlowTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void enabledExtendedAndDisabledStandardPreviewStillUseCalculator(boolean extended) {
+    void disabledStandardAndExtendedPreviewStillUseCalculator(boolean extended) {
         var trx = stubTransaction(extended);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().build());
         when(calculator.previewTransaction(trx)).thenReturn(AuthPaymentDTO.builder().rewardCents(33L).build());
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var service = preview(extended);
+        var service = preview(false);
         assertEquals(33L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
         verifyNoInteractions(policies, budgets);
     }
 
     @Test
-    void enabledCutoverDoesNotYetInterceptExtendedIssuance() {
+    void enabledCutoverDoesNotInterceptExtendedIssuance() {
         when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
         var result = creation(true)
                 .createExtendedTransaction(new TransactionBarCodeCreationRequest(ID, 123L), TRX_CHANNEL_BARCODE, USER);
@@ -290,7 +290,7 @@ class StandardBarcodeBudgetFlowTest {
         var validation = new BarCodeAdditionalPropertiesValidationResolver(
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
         return new BarCodeAuthPaymentServiceImpl(null, null, transactions, commonAuth, decrypt, validation,
-                inputs(enabled, commonAuth), null, audit);
+                inputs(enabled, commonAuth), mock(StandardBarcodeAuthorizationTransaction.class), audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {

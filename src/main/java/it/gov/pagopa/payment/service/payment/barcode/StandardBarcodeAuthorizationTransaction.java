@@ -146,6 +146,10 @@ class StandardBarcodeAuthorizationTransaction {
                 && (payment.getStatus() == SyncTrxStatus.CREATED || payment.getStatus() == SyncTrxStatus.IDENTIFIED);
     }
 
+    boolean hasAllocation(String id) {
+        return allocations.findByTransactionId(id).isPresent();
+    }
+
     private static Evaluation evaluate(BarcodeRewardPolicy policy, Transaction payment, Transaction enriched,
                                        BeneficiaryBudget budget) {
         Long cap = payment.getVoucherAmountCents();

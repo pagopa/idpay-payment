@@ -16,7 +16,6 @@ public class BarcodeSpendAllocationRepository {
 
     private final JdbcClient jdbc;
 
-    @Transactional(propagation = Propagation.MANDATORY)
     public Optional<Allocation> findByTransactionId(String transactionId) {
         return jdbc.sql("""
                 SELECT initiative_id, beneficiary_type, beneficiary_id, allocated_cents, count_delta, amount_delta_cents

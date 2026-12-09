@@ -93,7 +93,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                         "Cannot find transaction with trxCode [%s] for initiative [%s]".formatted(
                                 normalizedTrxCode, initiativeId)));
 
-        boolean usePaymentBudget = standardBudgetService.appliesTo(transaction.getChannel(), transaction.getExtendedAuthorization());
+        boolean usePaymentBudget = usesPaymentBudget(transaction);
         if (!usePaymentBudget) {
             transaction.setAmountCents(amountCents);
         }
@@ -161,7 +161,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                             trxCode.toLowerCase(),
                             initiativeId);
             final AuthPaymentDTO authPaymentDTO;
-            if (transaction != null && standardBudgetService.appliesTo(transaction.getChannel(), transaction.getExtendedAuthorization())) {
+            if (transaction != null && usesPaymentBudget(transaction)) {
                 authPaymentDTO = authorizeWithPaymentBudget(transaction, authBarCodePaymentDTO, merchantId, pointOfSaleId, acquirerId);
             } else {
                 commonAuthService.checkAuth(trxCode, transaction);
@@ -186,6 +186,12 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
             logErrorAuthorizedPayment(trxCode, merchantId);
             throw e;
         }
+    }
+
+    private boolean usesPaymentBudget(Transaction payment) {
+        return standardBudgetService.appliesTo(payment.getChannel())
+                || (StandardBarcodeVoidTransaction.isBarcode(payment) && payment.getStatus() != SyncTrxStatus.CREATED
+                && standardAuthorization.hasAllocation(payment.getId()));
     }
 
     private AuthPaymentDTO authorizeWithPaymentBudget(Transaction payment, AuthBarCodePaymentDTO request,
