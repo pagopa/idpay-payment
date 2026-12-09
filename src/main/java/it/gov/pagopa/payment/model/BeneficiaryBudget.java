@@ -1,7 +1,7 @@
 package it.gov.pagopa.payment.model;
 
-public record BeneficiarySpendBudget(
-        BeneficiarySpendBudgetKey key,
+public record BeneficiaryBudget(
+        BeneficiaryBudgetKey key,
         long initialAmountCents,
         long allocatedSpendCents,
         long trxNumber,

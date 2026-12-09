@@ -1,9 +1,9 @@
 package it.gov.pagopa.payment.repository;
 
 import it.gov.pagopa.payment.entity.Transaction;
-import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetAmountConflictException;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudget;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetAmountConflictException;
+import it.gov.pagopa.payment.model.BeneficiaryBudget;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import jakarta.persistence.EntityManagerFactory;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,23 +43,23 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.NF;
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.PF;
+import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
+import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.PF;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = BeneficiarySpendBudgetRepositoryImplTest.TestConfig.class)
-class BeneficiarySpendBudgetRepositoryImplTest {
+@ContextConfiguration(classes = BeneficiaryBudgetRepositoryImplTest.TestConfig.class)
+class BeneficiaryBudgetRepositoryImplTest {
 
-    private static final String TABLE = "\"idpay-pagamenti\".beneficiary_spend_budget";
-    private static final BeneficiarySpendBudgetKey KEY = new BeneficiarySpendBudgetKey("initiative", NF, "id");
+    private static final String TABLE = "\"idpay-pagamenti\".beneficiary_budget";
+    private static final BeneficiaryBudgetKey KEY = new BeneficiaryBudgetKey("initiative", NF, "id");
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
     @Autowired
-    private BeneficiarySpendBudgetRepository repository;
+    private BeneficiaryBudgetRepository repository;
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -72,8 +72,8 @@ class BeneficiarySpendBudgetRepositoryImplTest {
 
     @Test
     void initializesBudgetsByFullKeyAndReturnsEmptyForMissingBudget() {
-        var individual = new BeneficiarySpendBudgetKey("initiative", PF, "id");
-        var otherInitiative = new BeneficiarySpendBudgetKey("other", NF, "id");
+        var individual = new BeneficiaryBudgetKey("initiative", PF, "id");
+        var otherInitiative = new BeneficiaryBudgetKey("other", NF, "id");
         assertTrue(repository.findByKey(KEY).isEmpty());
         transaction().executeWithoutResult(status -> assertTrue(repository.findByKeyForUpdate(KEY).isEmpty()));
 
@@ -81,7 +81,7 @@ class BeneficiarySpendBudgetRepositoryImplTest {
         repository.initialize(individual, 900);
         repository.initialize(otherInitiative, 200);
 
-        assertEquals(new BeneficiarySpendBudget(KEY, 500, 0, 0, 0), repository.findByKey(KEY).orElseThrow());
+        assertEquals(new BeneficiaryBudget(KEY, 500, 0, 0, 0), repository.findByKey(KEY).orElseThrow());
         assertEquals(900, repository.findByKey(individual).orElseThrow().initialAmountCents());
         assertEquals(200, repository.findByKey(otherInitiative).orElseThrow().initialAmountCents());
     }
@@ -94,7 +94,7 @@ class BeneficiarySpendBudgetRepositoryImplTest {
         repository.initialize(KEY, 500);
         assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
 
-        assertThrows(BeneficiarySpendBudgetAmountConflictException.class, () -> repository.initialize(KEY, 501));
+        assertThrows(BeneficiaryBudgetAmountConflictException.class, () -> repository.initialize(KEY, 501));
         assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
     }
 
@@ -127,7 +127,7 @@ class BeneficiarySpendBudgetRepositoryImplTest {
                 contender.get(5, TimeUnit.SECONDS);
             } else {
                 var failure = assertThrows(ExecutionException.class, () -> contender.get(5, TimeUnit.SECONDS));
-                assertInstanceOf(BeneficiarySpendBudgetAmountConflictException.class, failure.getCause());
+                assertInstanceOf(BeneficiaryBudgetAmountConflictException.class, failure.getCause());
             }
             assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
         }
@@ -173,13 +173,13 @@ class BeneficiarySpendBudgetRepositoryImplTest {
                 + " SET allocated_spend_cents = 125, trx_number = 2, budget_version = 3"));
     }
 
-    private BeneficiarySpendBudget allocatedBudget() {
-        return new BeneficiarySpendBudget(KEY, 500, 125, 2, 3);
+    private BeneficiaryBudget allocatedBudget() {
+        return new BeneficiaryBudget(KEY, 500, 125, 2, 3);
     }
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
-    @Import(BeneficiarySpendBudgetRepositoryImpl.class)
+    @Import(BeneficiaryBudgetRepositoryImpl.class)
     static class TestConfig {
 
         @Bean

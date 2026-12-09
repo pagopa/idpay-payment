@@ -1,8 +1,8 @@
 package it.gov.pagopa.payment.repository;
 
-import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetAmountConflictException;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudget;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetAmountConflictException;
+import it.gov.pagopa.payment.model.BeneficiaryBudget;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -16,11 +16,11 @@ import java.util.Optional;
 
 @Repository
 @RequiredArgsConstructor
-public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBudgetRepository {
+public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetRepository {
 
     private static final String SELECT = """
             SELECT initial_amount_cents, allocated_spend_cents, trx_number, budget_version
-            FROM "idpay-pagamenti".beneficiary_spend_budget
+            FROM "idpay-pagamenti".beneficiary_budget
             WHERE initiative_id = :initiativeId
               AND beneficiary_type = :beneficiaryType
               AND beneficiary_id = :beneficiaryId
@@ -29,13 +29,13 @@ public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBud
     private final JdbcClient jdbcClient;
 
     @Override
-    public Optional<BeneficiarySpendBudget> findByKey(BeneficiarySpendBudgetKey key) {
+    public Optional<BeneficiaryBudget> findByKey(BeneficiaryBudgetKey key) {
         return find(key, SELECT);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<BeneficiarySpendBudget> findByKeyForUpdate(BeneficiarySpendBudgetKey key) {
+    public Optional<BeneficiaryBudget> findByKeyForUpdate(BeneficiaryBudgetKey key) {
         if (TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             throw new IllegalTransactionStateException("Budget locking requires a write transaction");
         }
@@ -44,13 +44,13 @@ public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBud
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void initialize(BeneficiarySpendBudgetKey key, long initialAmountCents) {
+    public void initialize(BeneficiaryBudgetKey key, long initialAmountCents) {
         if (initialAmountCents < 0) {
             throw new IllegalArgumentException("initialAmountCents must be nonnegative");
         }
 
         int inserted = forKey("""
-                INSERT INTO "idpay-pagamenti".beneficiary_spend_budget
+                INSERT INTO "idpay-pagamenti".beneficiary_budget
                     (initiative_id, beneficiary_type, beneficiary_id, initial_amount_cents)
                 VALUES (:initiativeId, :beneficiaryType, :beneficiaryId, :initialAmountCents)
                 ON CONFLICT (initiative_id, beneficiary_type, beneficiary_id) DO NOTHING
@@ -58,16 +58,16 @@ public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBud
 
         if (inserted == 0) {
             // A separate READ COMMITTED statement sees the concurrent insert after it commits.
-            BeneficiarySpendBudget existing = findByKey(key).orElseThrow(
-                    () -> new IllegalStateException("Existing beneficiary spend budget is missing after insert conflict"));
+            BeneficiaryBudget existing = findByKey(key).orElseThrow(
+                    () -> new IllegalStateException("Existing beneficiary budget is missing after insert conflict"));
             if (existing.initialAmountCents() != initialAmountCents) {
-                throw new BeneficiarySpendBudgetAmountConflictException();
+                throw new BeneficiaryBudgetAmountConflictException();
             }
         }
     }
 
-    private Optional<BeneficiarySpendBudget> find(BeneficiarySpendBudgetKey key, String sql) {
-        return forKey(sql, key).query((rs, rowNum) -> new BeneficiarySpendBudget(
+    private Optional<BeneficiaryBudget> find(BeneficiaryBudgetKey key, String sql) {
+        return forKey(sql, key).query((rs, rowNum) -> new BeneficiaryBudget(
                 key,
                 rs.getLong("initial_amount_cents"),
                 rs.getLong("allocated_spend_cents"),
@@ -75,7 +75,7 @@ public class BeneficiarySpendBudgetRepositoryImpl implements BeneficiarySpendBud
                 rs.getLong("budget_version"))).optional();
     }
 
-    private JdbcClient.StatementSpec forKey(String sql, BeneficiarySpendBudgetKey key) {
+    private JdbcClient.StatementSpec forKey(String sql, BeneficiaryBudgetKey key) {
         return jdbcClient.sql(sql)
                 .param("initiativeId", key.initiativeId())
                 .param("beneficiaryType", key.beneficiaryType().name())

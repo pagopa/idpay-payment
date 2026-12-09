@@ -1,4 +1,4 @@
-CREATE TABLE "idpay-pagamenti".beneficiary_spend_budget (
+CREATE TABLE "idpay-pagamenti".beneficiary_budget (
     initiative_id VARCHAR(64) NOT NULL,
     beneficiary_type VARCHAR(16) NOT NULL,
     beneficiary_id VARCHAR(64) NOT NULL,

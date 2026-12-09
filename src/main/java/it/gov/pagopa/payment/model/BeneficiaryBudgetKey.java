@@ -2,7 +2,7 @@ package it.gov.pagopa.payment.model;
 
 import java.util.Objects;
 
-public record BeneficiarySpendBudgetKey(
+public record BeneficiaryBudgetKey(
         String initiativeId,
         BeneficiaryType beneficiaryType,
         String beneficiaryId) {
@@ -12,20 +12,20 @@ public record BeneficiarySpendBudgetKey(
         NF
     }
 
-    public BeneficiarySpendBudgetKey {
+    public BeneficiaryBudgetKey {
         requireId(initiativeId, "initiativeId");
         Objects.requireNonNull(beneficiaryType, "beneficiaryType is required");
         requireId(beneficiaryId, "beneficiaryId");
     }
 
-    public static BeneficiarySpendBudgetKey resolve(
+    public static BeneficiaryBudgetKey resolve(
             String initiativeId, BeneficiaryType beneficiaryType, String userId, String familyId) {
         Objects.requireNonNull(beneficiaryType, "beneficiaryType is required");
         String beneficiaryId = switch (beneficiaryType) {
             case PF -> requireId(userId, "userId");
             case NF -> requireId(familyId, "familyId");
         };
-        return new BeneficiarySpendBudgetKey(initiativeId, beneficiaryType, beneficiaryId);
+        return new BeneficiaryBudgetKey(initiativeId, beneficiaryType, beneficiaryId);
     }
 
     private static String requireId(String id, String name) {
