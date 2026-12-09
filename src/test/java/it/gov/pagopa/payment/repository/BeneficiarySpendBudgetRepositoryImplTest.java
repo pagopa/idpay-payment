@@ -43,7 +43,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.HOUSEHOLD;
+import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.INDIVIDUAL;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -53,7 +53,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BeneficiarySpendBudgetRepositoryImplTest {
 
     private static final String TABLE = "\"idpay-pagamenti\".beneficiary_spend_budget";
-    private static final BeneficiarySpendBudgetKey KEY = new BeneficiarySpendBudgetKey("initiative", HOUSEHOLD, "id");
+    private static final BeneficiarySpendBudgetKey KEY = new BeneficiarySpendBudgetKey("initiative", NF, "id");
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
@@ -73,7 +73,7 @@ class BeneficiarySpendBudgetRepositoryImplTest {
     @Test
     void initializesBudgetsByFullKeyAndReturnsEmptyForMissingBudget() {
         var individual = new BeneficiarySpendBudgetKey("initiative", INDIVIDUAL, "id");
-        var otherInitiative = new BeneficiarySpendBudgetKey("other", HOUSEHOLD, "id");
+        var otherInitiative = new BeneficiarySpendBudgetKey("other", NF, "id");
         assertTrue(repository.findByKey(KEY).isEmpty());
         transaction().executeWithoutResult(status -> assertTrue(repository.findByKeyForUpdate(KEY).isEmpty()));
 
