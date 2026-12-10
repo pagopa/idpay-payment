@@ -87,6 +87,14 @@ class BeneficiaryBudgetRepositoryImplTest {
     }
 
     @Test
+    void rejectsNegativeInitialAmountWithoutCreatingBudget() {
+        var exception = assertThrows(IllegalArgumentException.class, () -> repository.initialize(KEY, -1));
+
+        assertEquals("initialAmountCents must be nonnegative", exception.getMessage());
+        assertTrue(repository.findByKey(KEY).isEmpty());
+    }
+
+    @Test
     void replayAndConflictingInitialAmountLeaveExistingStateUnchanged() {
         repository.initialize(KEY, 500);
         seedExistingSpend(KEY);
