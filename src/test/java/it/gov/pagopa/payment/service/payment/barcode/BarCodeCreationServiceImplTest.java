@@ -61,6 +61,8 @@ class BarCodeCreationServiceImplTest {
     private WalletConnector walletConnector;
     @Mock
     private TransactionService transactionServiceMock;
+    @Mock
+    private StandardBarcodeBudgetService standardBudgetService;
 
     private static final String INITIATIVE_NAME = "INITIATIVE_NAME";
 
@@ -78,6 +80,7 @@ class BarCodeCreationServiceImplTest {
                         transactionMapper,
                         walletConnector,
                         transactionServiceMock,
+                        standardBudgetService,
                         authorizationExpirationMinutes,
                         extendedAuthorizationExpirationMinutes);
     }
@@ -90,7 +93,7 @@ class BarCodeCreationServiceImplTest {
         stubStandardVoucher(enabled, configuredMinutes);
         TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
         BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
-                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock,
+                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, standardBudgetService,
                 authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
 
         TransactionBarCodeResponse result = service.createTransaction(
@@ -123,7 +126,7 @@ class BarCodeCreationServiceImplTest {
         stubStandardVoucher(true, 15);
         TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
         BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
-                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock,
+                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, standardBudgetService,
                 authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
 
         TransactionBarCodeResponse response = service.createLegacyTransaction(

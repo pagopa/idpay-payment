@@ -1,0 +1,59 @@
+package it.gov.pagopa.payment.service.payment.barcode;
+
+import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
+import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
+import it.gov.pagopa.payment.model.BeneficiaryBudget;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
+import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetPolicyService.OwnedPolicy;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
+import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+
+import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
+
+@Service
+@RequiredArgsConstructor
+class StandardBarcodeBudgetService {
+
+    private final BarcodeBudgetPolicyService policies;
+    private final BeneficiaryBudgetRepository budgets;
+    private final CommonAuthServiceImpl commonAuth;
+
+    boolean appliesTo(String channel, Boolean extendedAuthorization) {
+        return Boolean.FALSE.equals(extendedAuthorization) && TRX_CHANNEL_BARCODE.equals(channel) && policies.isEnabled();
+    }
+
+    OwnedPolicy requirePolicy(String initiativeId) {
+        OwnedPolicy owned = policies.requirePaymentPolicy(initiativeId);
+        if (owned.voucherMode() == VoucherMode.PER_BARCODE
+                && (owned.policy().productCapsCents() != null || owned.policy().countRange() != null)) {
+            throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE",
+                    "Published barcode reward policy does not support the configured voucher mode");
+        }
+        return owned;
+    }
+
+    BeneficiaryBudgetKey resolveEligibleKey(OwnedPolicy owned, String userId) {
+        String initiativeId = owned.policy().snapshotId().initiativeId();
+        var wallet = commonAuth.checkWalletStatusAndReturn(initiativeId, userId);
+        try {
+            return BeneficiaryBudgetKey.resolve(initiativeId, owned.policy().beneficiaryType(), userId, wallet.getFamilyId());
+        } catch (IllegalArgumentException e) {
+            throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE",
+                    "Cannot resolve beneficiary identity for the initiative budget", e);
+        }
+    }
+
+    BeneficiaryBudget readBudget(BeneficiaryBudgetKey key) {
+        return budgets.findByKey(key).orElseThrow(() ->
+                new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED",
+                        "The beneficiary budget has not been initialized"));
+    }
+
+    static Budget toEvaluatorBudget(BeneficiaryBudget budget) {
+        return new Budget(budget.initialAmountCents(), budget.allocatedSpendCents(), budget.transactionCount());
+    }
+}

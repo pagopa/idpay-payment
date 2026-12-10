@@ -11,6 +11,7 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetInitializationServiceImpl;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetPolicyService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -50,7 +51,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.bar-code.budget-initialization.wallet-token=" + BarcodeBudgetInitializationControllerTest.TEST_TOKEN
 })
 @AutoConfigureMockMvc(addFilters = false)
-@Import({AppConfigurationProperties.class, BarcodeBudgetInitializationServiceImpl.class, PaymentErrorManagerConfig.class})
+@Import({AppConfigurationProperties.class, BarcodeBudgetInitializationServiceImpl.class, BarcodeBudgetPolicyService.class,
+        PaymentErrorManagerConfig.class})
 class BarcodeBudgetInitializationControllerTest {
 
     static final String TEST_TOKEN = "mockmvc-fixture-token-not-a-production-credential";
