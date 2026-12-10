@@ -22,6 +22,10 @@ public class TrxFiltersDTO {
             "AUTHORIZED", "CAPTURED", "REVOKED"
     );
 
+    public static final List<String> POINT_OF_SALE_ALLOWED_STATUSES = List.of(
+            "AUTHORIZED", "CAPTURED"
+    );
+
     private List<String> statuses;
     private String productGtin;
     private String trxCode;
