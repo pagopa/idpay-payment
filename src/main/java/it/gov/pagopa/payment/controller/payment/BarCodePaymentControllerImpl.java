@@ -189,6 +189,7 @@ public class BarCodePaymentControllerImpl implements BarCodePaymentController {
         return PreviewPaymentResponseDTO.builder()
                 .trxCode(previewPaymentResult.getTrxCode())
                 .trxDate(previewPaymentResult.getTrxDate())
+                .trxEndDate(previewPaymentResult.getTrxEndDate())
                 .status(previewPaymentResult.getStatus())
                 .originalAmountCents(previewPaymentResult.getOriginalAmountCents())
                 .rewardCents(previewPaymentResult.getRewardCents())

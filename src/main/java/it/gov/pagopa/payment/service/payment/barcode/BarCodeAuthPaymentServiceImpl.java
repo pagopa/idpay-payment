@@ -98,6 +98,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         return PreviewPaymentResultDTO.builder()
                 .trxCode(preview.getTrxCode())
                 .trxDate(preview.getTrxDate())
+                .trxEndDate(transaction.getTrxEndDate())
                 .status(preview.getStatus())
                 .originalAmountCents(amountCents)
                 .rewardCents(preview.getRewardCents())
