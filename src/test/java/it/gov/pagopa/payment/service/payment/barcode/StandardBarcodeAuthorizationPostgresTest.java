@@ -550,10 +550,14 @@ class StandardBarcodeAuthorizationPostgresTest {
 
         @Bean
         DataSource dataSource() {
+            return migratedDataSource(POSTGRES);
+        }
+
+        static DataSource migratedDataSource(PostgreSQLContainer postgres) {
             var ds = new PGSimpleDataSource();
-            ds.setURL(POSTGRES.getJdbcUrl());
-            ds.setUser(POSTGRES.getUsername());
-            ds.setPassword(POSTGRES.getPassword());
+            ds.setURL(postgres.getJdbcUrl());
+            ds.setUser(postgres.getUsername());
+            ds.setPassword(postgres.getPassword());
             Flyway.configure().dataSource(ds).load().migrate();
             return ds;
         }
