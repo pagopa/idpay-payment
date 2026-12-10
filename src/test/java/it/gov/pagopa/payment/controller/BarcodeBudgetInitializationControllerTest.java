@@ -3,13 +3,13 @@ package it.gov.pagopa.payment.controller;
 import it.gov.pagopa.payment.configuration.AppConfigurationProperties;
 import it.gov.pagopa.payment.configuration.PaymentErrorManagerConfig;
 import it.gov.pagopa.payment.controller.payment.BarcodeBudgetInitializationControllerImpl;
-import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetGrantConflictException;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetAmountConflictException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
-import it.gov.pagopa.payment.repository.BeneficiarySpendBudgetRepository;
+import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetInitializationServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -62,11 +62,11 @@ class BarcodeBudgetInitializationControllerTest {
     @MockitoBean
     private BarcodeRewardPolicyRepository policies;
     @MockitoBean
-    private BeneficiarySpendBudgetRepository budgets;
+    private BeneficiaryBudgetRepository budgets;
 
     @Test
     void initializesAndReplaysOriginalHouseholdGrantAcrossFamilyMembers() throws Exception {
-        publishedPolicy(BeneficiaryType.HOUSEHOLD, PUBLISHED);
+        publishedPolicy(BeneficiaryType.NF, PUBLISHED);
 
         mockMvc.perform(request(body("payment-demo", "user-a", "\"family\"", "4201")))
                 .andExpect(status().isNoContent())
@@ -75,7 +75,7 @@ class BarcodeBudgetInitializationControllerTest {
                 .andExpect(status().isNoContent());
 
         var order = inOrder(policies, budgets);
-        var key = new BeneficiarySpendBudgetKey("payment-demo", BeneficiaryType.HOUSEHOLD, "family");
+        var key = new BeneficiaryBudgetKey("payment-demo", BeneficiaryType.NF, "family");
         for (int attempt = 0; attempt < 2; attempt++) {
             order.verify(policies).getPublishedPolicy("payment-demo");
             order.verify(budgets).initialize(key, 4201);
@@ -85,19 +85,19 @@ class BarcodeBudgetInitializationControllerTest {
 
     @Test
     void resolvesIndividualAndPreservesZeroGrant() throws Exception {
-        publishedPolicy(BeneficiaryType.INDIVIDUAL, PUBLISHED);
+        publishedPolicy(BeneficiaryType.PF, PUBLISHED);
 
         mockMvc.perform(request(body("payment-demo", "user", "null", "0")))
                 .andExpect(status().isNoContent());
 
-        verify(budgets).initialize(new BeneficiarySpendBudgetKey("payment-demo", BeneficiaryType.INDIVIDUAL, "user"), 0);
+        verify(budgets).initialize(new BeneficiaryBudgetKey("payment-demo", BeneficiaryType.PF, "user"), 0);
     }
 
     @Test
     void returnsExplicitConflictForDifferentGrant() throws Exception {
-        publishedPolicy(BeneficiaryType.INDIVIDUAL, PUBLISHED);
-        var key = new BeneficiarySpendBudgetKey("payment-demo", BeneficiaryType.INDIVIDUAL, "user");
-        doThrow(new BeneficiarySpendBudgetGrantConflictException()).when(budgets).initialize(key, 43);
+        publishedPolicy(BeneficiaryType.PF, PUBLISHED);
+        var key = new BeneficiaryBudgetKey("payment-demo", BeneficiaryType.PF, "user");
+        doThrow(new BeneficiaryBudgetAmountConflictException()).when(budgets).initialize(key, 43);
 
         mockMvc.perform(request(body("payment-demo", "user", "null", "43")))
                 .andExpect(status().isConflict())
@@ -132,7 +132,7 @@ class BarcodeBudgetInitializationControllerTest {
 
     @Test
     void rejectsDriftedOrUnavailablePolicy() throws Exception {
-        publishedPolicy(BeneficiaryType.INDIVIDUAL, PUBLISHED.plusMillis(1));
+        publishedPolicy(BeneficiaryType.PF, PUBLISHED.plusMillis(1));
         mockMvc.perform(request(body("payment-demo", "user", "null", "42")))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE"));
@@ -146,7 +146,7 @@ class BarcodeBudgetInitializationControllerTest {
 
     @Test
     void rejectsHouseholdGrantWithoutFamilyRatherThanFallingBackToUser() throws Exception {
-        publishedPolicy(BeneficiaryType.HOUSEHOLD, PUBLISHED);
+        publishedPolicy(BeneficiaryType.NF, PUBLISHED);
         mockMvc.perform(request(body("payment-demo", "user", "null", "42")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("PAYMENT_INVALID_REQUEST"));
