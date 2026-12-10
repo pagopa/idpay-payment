@@ -4,11 +4,11 @@ import it.gov.pagopa.common.performancelogger.PerformanceLog;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.Owner;
-import it.gov.pagopa.payment.exception.custom.BeneficiarySpendBudgetGrantConflictException;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetAmountConflictException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
-import it.gov.pagopa.payment.repository.BeneficiarySpendBudgetRepository;
+import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -23,7 +23,7 @@ public class BarcodeBudgetInitializationServiceImpl implements BarcodeBudgetInit
 
     private final BarcodeBudgetOwnershipProperties ownership;
     private final BarcodeRewardPolicyRepository policies;
-    private final BeneficiarySpendBudgetRepository budgets;
+    private final BeneficiaryBudgetRepository budgets;
 
     @Override
     @PerformanceLog("INITIALIZE_BARCODE_BUDGET")
@@ -46,15 +46,15 @@ public class BarcodeBudgetInitializationServiceImpl implements BarcodeBudgetInit
         if (!policy.snapshotId().equals(new BarcodeRewardPolicy.SnapshotId(initiativeId, initiative.policyUpdateDate()))) {
             throw policyUnavailable(null);
         }
-        BeneficiarySpendBudgetKey key;
+        BeneficiaryBudgetKey key;
         try {
-            key = BeneficiarySpendBudgetKey.resolve(initiativeId, policy.beneficiaryType(), userId, familyId);
+            key = BeneficiaryBudgetKey.resolve(initiativeId, policy.beneficiaryType(), userId, familyId);
         } catch (IllegalArgumentException e) {
             throw new ClientExceptionWithBody(HttpStatus.BAD_REQUEST, PAYMENT_INVALID_REQUEST, e.getMessage());
         }
         try {
             budgets.initialize(key, beneficiaryBudgetCents);
-        } catch (BeneficiarySpendBudgetGrantConflictException e) {
+        } catch (BeneficiaryBudgetAmountConflictException e) {
             throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_GRANT_CONFLICT", e.getMessage());
         }
     }
