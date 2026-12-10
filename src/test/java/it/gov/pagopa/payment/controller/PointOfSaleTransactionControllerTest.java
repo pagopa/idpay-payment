@@ -66,12 +66,12 @@ class PointOfSaleTransactionControllerTest {
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"REVOKED", "revoked"})
-    void getPointOfSaleTransactionsList_includesRevokedTransactions(String statusFilter) throws Exception {
-        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
+    void getPointOfSaleTransactionsList_excludesRevokedTransactions(String statusFilter) throws Exception {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.AUTHORIZED);
         when(pointOfSaleTransactionServiceMock.getPointOfSaleTransactions(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(trx)));
         when(pointOfSaleTransactionMapper.toPointOfSaleTransactionDTO(trx, FISCAL_CODE))
-                .thenReturn(PointOfSaleTransactionDTOFaker.mockInstance(1, SyncTrxStatus.REVOKED));
+                .thenReturn(PointOfSaleTransactionDTOFaker.mockInstance(1, SyncTrxStatus.AUTHORIZED));
 
         var request = get("/idpay/initiatives/{initiativeId}/point-of-sales/{pointOfSaleId}/transactions",
                 INITIATIVE_ID, POINT_OF_SALE_ID)
@@ -86,12 +86,11 @@ class PointOfSaleTransactionControllerTest {
 
         ArgumentCaptor<TrxFiltersDTO> filtersCaptor = ArgumentCaptor.forClass(TrxFiltersDTO.class);
         verify(pointOfSaleTransactionServiceMock).getPointOfSaleTransactions(filtersCaptor.capture(), any());
-        Assertions.assertEquals(statusFilter == null
-                        ? List.of("AUTHORIZED", "CAPTURED", "REVOKED") : List.of("REVOKED"),
-                filtersCaptor.getValue().getStatuses());
+        Assertions.assertEquals(List.of("AUTHORIZED", "CAPTURED"), filtersCaptor.getValue().getStatuses());
+        Assertions.assertFalse(filtersCaptor.getValue().getStatuses().contains("REVOKED"));
         PointOfSaleTransactionsListDTO response = objectMapper.readValue(
                 result.getResponse().getContentAsString(), PointOfSaleTransactionsListDTO.class);
-        Assertions.assertEquals("REVOKED", response.getContent().getFirst().getStatus());
+        Assertions.assertEquals("AUTHORIZED", response.getContent().getFirst().getStatus());
     }
 
     @Test
@@ -259,6 +258,30 @@ class PointOfSaleTransactionControllerTest {
         ArgumentCaptor<TrxFiltersDTO> filtersCaptor = ArgumentCaptor.forClass(TrxFiltersDTO.class);
         verify(pointOfSaleTransactionServiceMock).getPointOfSaleTransactions(filtersCaptor.capture(), any());
         Assertions.assertTrue(filtersCaptor.getValue().getStatuses().contains("REVOKED"));
+    }
+
+    @Test
+    void getPointOfSaleTransactionsProcessed_withRevokedStatusReturnsRevokedTransactions() throws Exception {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
+        when(pointOfSaleTransactionServiceMock.getPointOfSaleTransactions(any(), any()))
+                .thenReturn(new PageImpl<>(List.of(trx)));
+        when(pointOfSaleTransactionMapper.toPointOfSaleTransactionDTO(trx, null))
+                .thenReturn(PointOfSaleTransactionDTOFaker.mockInstance(1, SyncTrxStatus.REVOKED));
+
+        MvcResult result = mockMvc.perform(
+                get("/idpay/initiatives/{initiativeId}/point-of-sales/{pointOfSaleId}/transactions/processed",
+                        INITIATIVE_ID, POINT_OF_SALE_ID)
+                        .header("x-merchant-id", MERCHANT_ID)
+                        .param("status", "REVOKED")
+        ).andExpect(status().isOk()).andReturn();
+
+        ArgumentCaptor<TrxFiltersDTO> filtersCaptor = ArgumentCaptor.forClass(TrxFiltersDTO.class);
+        verify(pointOfSaleTransactionServiceMock).getPointOfSaleTransactions(filtersCaptor.capture(), any());
+        Assertions.assertEquals(List.of("REVOKED"), filtersCaptor.getValue().getStatuses());
+
+        PointOfSaleTransactionsListDTO response = objectMapper.readValue(
+                result.getResponse().getContentAsString(), PointOfSaleTransactionsListDTO.class);
+        Assertions.assertEquals("REVOKED", response.getContent().getFirst().getStatus());
     }
 
 
