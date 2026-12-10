@@ -121,7 +121,7 @@ class TransactionSpecificationsTest {
                 null,
                 null,
                 null,
-                null, // Status nullo -> attiva il default IN("AUTHORIZED", "CAPTURED")
+                null, // Status nullo -> attiva il default IN("AUTHORIZED", "CAPTURED", "REVOKED")
                 null,
                 null
         );
@@ -129,7 +129,7 @@ class TransactionSpecificationsTest {
         Predicate result = spec.toPredicate(root, query, cb);
 
         assertNotNull(result);
-        verify(path).in(List.of("AUTHORIZED", "CAPTURED"));
+        verify(path).in(List.of("AUTHORIZED", "CAPTURED", "REVOKED"));
         verify(cb, never()).like(any(), anyString());
     }
 
