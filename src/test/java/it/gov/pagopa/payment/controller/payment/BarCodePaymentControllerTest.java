@@ -431,8 +431,10 @@ class BarCodePaymentControllerTest {
                 .amountCents(BigDecimal.valueOf(100))
                 .build();
         OffsetDateTime trxEndDate = OffsetDateTime.parse("2026-12-10T16:00:00+01:00");
+        PreviewPaymentResultDTO previewPaymentResultDTO = buildPreviewPaymentResult(Map.of());
+        previewPaymentResultDTO.setTrxEndDate(trxEndDate);
         when(barCodePaymentService.previewPayment(any(), any(), any(), any()))
-                .thenReturn(buildPreviewPaymentResult(Map.of()).withTrxEndDate(trxEndDate));
+                .thenReturn(previewPaymentResultDTO);
 
         MvcResult result = mockMvc.perform(
                         put("/idpay/payment/initiatives/{initiativeId}/bar-code/{trxCode}/preview", "initiativeId", "trxCode")
@@ -442,8 +444,11 @@ class BarCodePaymentControllerTest {
                 .andExpect(status().isOk())
                 .andReturn();
 
-        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
-        assertEquals(trxEndDate.toString(), response.get("trxEndDate").asString());
+        PreviewPaymentResponseDTO resultPreview = objectMapper.readValue(
+                result.getResponse().getContentAsString(),
+                PreviewPaymentResponseDTO.class);
+        assertNotNull(resultPreview.getTrxEndDate());
+        assertEquals(trxEndDate.toInstant(), resultPreview.getTrxEndDate().toInstant());
     }
 
     @ParameterizedTest
