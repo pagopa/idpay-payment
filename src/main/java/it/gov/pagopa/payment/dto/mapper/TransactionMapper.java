@@ -87,18 +87,13 @@ public class TransactionMapper {
                 CommonUtilities.secondsBetween(transactionInProgress.getTrxDate(), transactionInProgress.getTrxEndDate())
                 : CommonUtilities.minutesToSeconds(authorizationExpirationMinutes);
 
-        return TransactionBarCodeResponse.builder()
-                .id(transactionInProgress.getId())
-                .trxCode(transactionInProgress.getTrxCode())
-                .initiativeId(transactionInProgress.getInitiativeId())
-                .initiativeName(transactionInProgress.getInitiativeName())
-                .trxDate(transactionInProgress.getTrxDate())
-                .trxExpirationSeconds(authorizationExpiration)
-                .status(transactionInProgress.getStatus())
-                .residualBudgetCents(transactionInProgress.getAmountCents())
-                .trxEndDate(transactionInProgress.getTrxEndDate())
-                .voucherAmountCents(transactionInProgress.getVoucherAmountCents())
-                .build();
+        return transactionToTransactionBarCodeResponse(transactionInProgress, transactionInProgress.getAmountCents(), authorizationExpiration);
+    }
+
+    public TransactionBarCodeResponse activeBarCodeToTransactionResponse(Transaction transaction) {
+        Long savedDuration = CommonUtilities.secondsBetween(transaction.getTrxDate(), transaction.getTrxEndDate());
+        return transactionToTransactionBarCodeResponse(transaction, transaction.getVoucherAmountCents(),
+                savedDuration != null ? savedDuration : CommonUtilities.minutesToSeconds(authorizationExpirationMinutes));
     }
 
     public Transaction transactionBarCodeCreationRequestToTransaction(
@@ -138,11 +133,19 @@ public class TransactionMapper {
 
 
     public TransactionBarCodeResponse transactionToTransactionBarCodeResponse(Transaction transaction) {
-
         Long authorizationExpiration = Boolean.TRUE.equals(transaction.getExtendedAuthorization()) ?
                 CommonUtilities.secondsBetween(transaction.getTrxDate(), transaction.getTrxEndDate())
                 : CommonUtilities.minutesToSeconds(authorizationExpirationMinutes);
+        return transactionToTransactionBarCodeResponse(transaction, transaction.getAmountCents(), authorizationExpiration);
+    }
 
+    public TransactionBarCodeResponse transactionToTransactionBarCodeResponse(Transaction transaction, Long residualBudgetCents) {
+        return transactionToTransactionBarCodeResponse(transaction, residualBudgetCents,
+                CommonUtilities.secondsBetween(transaction.getTrxDate(), transaction.getTrxEndDate()));
+    }
+
+    private TransactionBarCodeResponse transactionToTransactionBarCodeResponse(Transaction transaction, Long residualBudgetCents,
+                                                                                Long authorizationExpiration) {
         return TransactionBarCodeResponse.builder()
                 .id(transaction.getId())
                 .trxCode(transaction.getTrxCode())
@@ -151,7 +154,7 @@ public class TransactionMapper {
                 .trxDate(transaction.getTrxDate())
                 .trxExpirationSeconds(authorizationExpiration)
                 .status(transaction.getStatus())
-                .residualBudgetCents(transaction.getAmountCents())
+                .residualBudgetCents(residualBudgetCents)
                 .trxEndDate(transaction.getTrxEndDate())
                 .voucherAmountCents(transaction.getVoucherAmountCents())
                 .build();

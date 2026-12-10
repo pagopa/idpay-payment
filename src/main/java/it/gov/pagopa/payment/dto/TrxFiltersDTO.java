@@ -15,7 +15,7 @@ import java.util.List;
 public class TrxFiltersDTO {
 
     public static final List<String> PROCESSED_ALLOWED_STATUSES = List.of(
-            "REWARDED", "CANCELLED", "REFUNDED", "INVOICED"
+            "REWARDED", "CANCELLED", "REFUNDED", "INVOICED", "REVOKED"
     );
 
     public static final List<String> REWARDED_ALLOWED_STATUSES = List.of(

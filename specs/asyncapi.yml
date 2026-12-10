@@ -587,7 +587,7 @@ components:
         voucherAmountCents:
           type: integer
           format: int64
-          description: Maximum budget available for the beneficiary voucher in cents
+          description: Issued voucher amount in cents
           example: 7000
         productType:
           type: string

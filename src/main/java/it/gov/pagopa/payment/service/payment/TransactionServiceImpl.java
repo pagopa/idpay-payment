@@ -43,7 +43,8 @@ public class TransactionServiceImpl implements TransactionService {
     private static final List<SyncTrxStatus> DOWNLOADABLE_INVOICE_STATUSES = List.of(
             SyncTrxStatus.REWARDED,
             SyncTrxStatus.INVOICED,
-            SyncTrxStatus.REFUNDED
+            SyncTrxStatus.REFUNDED,
+            SyncTrxStatus.REVOKED
     );
 
     private static final ZoneId ZONE_EUROPE_ROME = ZoneId.of("Europe/Rome");
