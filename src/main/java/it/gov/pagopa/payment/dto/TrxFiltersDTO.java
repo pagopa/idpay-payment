@@ -19,10 +19,6 @@ public class TrxFiltersDTO {
     );
 
     public static final List<String> REWARDED_ALLOWED_STATUSES = List.of(
-            "AUTHORIZED", "CAPTURED", "REVOKED"
-    );
-
-    public static final List<String> POINT_OF_SALE_ALLOWED_STATUSES = List.of(
             "AUTHORIZED", "CAPTURED"
     );
 

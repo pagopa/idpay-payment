@@ -54,10 +54,10 @@ public class PointOfSaleTransactionControllerImpl implements PointOfSaleTransact
         List<String> processedStatuses;
 
         if (StringUtils.hasText(sanitizedStatus) &&
-                TrxFiltersDTO.POINT_OF_SALE_ALLOWED_STATUSES.contains(sanitizedStatus.toUpperCase())) {
+                TrxFiltersDTO.REWARDED_ALLOWED_STATUSES.contains(sanitizedStatus.toUpperCase())) {
             processedStatuses = List.of(sanitizedStatus.toUpperCase());
         } else {
-            processedStatuses = TrxFiltersDTO.POINT_OF_SALE_ALLOWED_STATUSES;
+            processedStatuses = TrxFiltersDTO.REWARDED_ALLOWED_STATUSES;
         }
 
         TrxFiltersDTO filters = buildSanitizedFilters(
