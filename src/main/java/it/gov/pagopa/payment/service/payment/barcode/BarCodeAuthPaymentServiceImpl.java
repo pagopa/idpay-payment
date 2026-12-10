@@ -1,6 +1,5 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
-import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
 import it.gov.pagopa.payment.connector.decrypt.DecryptRestConnector;
 import it.gov.pagopa.payment.connector.rest.merchant.MerchantConnector;
 import it.gov.pagopa.payment.connector.rest.merchant.dto.PointOfSaleDTO;
@@ -17,10 +16,7 @@ import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.exception.custom.TransactionRejectedException;
 import it.gov.pagopa.payment.repository.TransactionRepository;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.LegacyVoucher;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.PerBarcodeVoucher;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.Identity;
 import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.LegacyExpectation;
 import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.Preparation;
@@ -96,7 +92,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                         "Cannot find transaction with trxCode [%s] for initiative [%s]".formatted(
                                 normalizedTrxCode, initiativeId)));
 
-        boolean usePaymentBudget = standardBudgetService.appliesTo(transaction.getChannel(), transaction.getExtendedAuthorization());
+        boolean usePaymentBudget = usesPaymentBudget(transaction);
         if (!usePaymentBudget) {
             transaction.setAmountCents(amountCents);
         }
@@ -131,22 +127,13 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     }
 
     private AuthPaymentDTO previewWithPaymentBudget(Transaction transaction, long amountCents, String productType) {
-        var owned = standardBudgetService.requirePolicy(transaction.getInitiativeId());
+        var owned = standardBudgetService.requirePolicy(transaction.getInitiativeId(),
+                Boolean.TRUE.equals(transaction.getExtendedAuthorization()));
         var key = standardBudgetService.resolveEligibleKey(owned, transaction.getUserId());
         commonAuthService.checkNotAllowPreviewOperation(transaction);
-        var budget = StandardBarcodeBudgetService.toEvaluatorBudget(standardBudgetService.readBudget(key));
-        Long cap = transaction.getVoucherAmountCents();
-        Voucher voucher;
-        if (owned.voucherMode() == VoucherMode.PER_BARCODE) {
-            if (cap == null || cap <= 0) {
-                throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID,
-                        "The stored voucher amount must be positive");
-            }
-            voucher = new PerBarcodeVoucher(cap);
-        } else {
-            voucher = new LegacyVoucher(cap, transaction.getRewardCents());
-        }
-        var evaluation = BarcodeRewardEvaluator.evaluate(owned.policy(), amountCents, productType, budget, voucher);
+        var budget = standardBudgetService.readBudget(key);
+        var evaluation = StandardBarcodeAuthorizationTransaction.evaluate(
+                owned, transaction, amountCents, productType, budget, transaction.getRewardCents());
         return AuthPaymentDTO.builder()
                 .trxCode(transaction.getTrxCode())
                 .trxDate(transaction.getTrxDate())
@@ -169,7 +156,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                             trxCode.toLowerCase(),
                             initiativeId);
             final AuthPaymentDTO authPaymentDTO;
-            if (transaction != null && standardBudgetService.appliesTo(transaction.getChannel(), transaction.getExtendedAuthorization())) {
+            if (transaction != null && usesPaymentBudget(transaction)) {
                 authPaymentDTO = authorizeWithPaymentBudget(transaction, authBarCodePaymentDTO, merchantId, pointOfSaleId, acquirerId);
             } else {
                 commonAuthService.checkAuth(trxCode, transaction);
@@ -196,6 +183,12 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         }
     }
 
+    private boolean usesPaymentBudget(Transaction payment) {
+        return standardBudgetService.appliesToSpend(payment)
+                || (StandardBarcodeVoidTransaction.isExtendedBarcode(payment) && payment.getStatus() != SyncTrxStatus.CREATED
+                && standardAuthorization.hasAllocation(payment.getId()));
+    }
+
     private AuthPaymentDTO authorizeWithPaymentBudget(Transaction payment, AuthBarCodePaymentDTO request,
                                                        String merchantId, String pointOfSaleId, String acquirerId) {
         Identity identity = Identity.from(payment);
@@ -206,12 +199,12 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         Transaction enriched = new Transaction();
         enrich(payment, enriched, request);
         PointOfSaleDTO pointOfSale = merchantConnector.getPointOfSale(merchantId, pointOfSaleId, identity.initiativeId());
-        var owned = standardBudgetService.requirePolicy(identity.initiativeId());
+        var owned = standardBudgetService.requirePolicy(identity.initiativeId(), Boolean.TRUE.equals(identity.extended()));
         var beneficiary = standardBudgetService.resolveEligibility(owned, identity.userId());
         setTrxFields(merchantId, request, enriched, pointOfSale, acquirerId, pointOfSaleId, beneficiary.familyId());
 
         LegacyExpectation expected = null;
-        if (owned.voucherMode() == VoucherMode.LEGACY) {
+        if (StandardBarcodeAuthorizationTransaction.usesLegacyVoucher(owned, payment)) {
             if (payment.getStatus() == SyncTrxStatus.IDENTIFIED && payment.getRewardCents() != null) {
                 expected = new LegacyExpectation(payment.getCounterVersion(), payment.getRewardCents(), null);
             } else {
