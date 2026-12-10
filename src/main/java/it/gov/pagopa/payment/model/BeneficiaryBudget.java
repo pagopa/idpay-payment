@@ -5,5 +5,11 @@ public record BeneficiaryBudget(
         long initialAmountCents,
         long allocatedSpendCents,
         long transactionCount,
-        long budgetVersion) {
+        long budgetVersion,
+        long totalAmountCents) {
+
+    public BeneficiaryBudget(BeneficiaryBudgetKey key, long initialAmountCents, long allocatedSpendCents,
+                             long transactionCount, long budgetVersion) {
+        this(key, initialAmountCents, allocatedSpendCents, transactionCount, budgetVersion, 0);
+    }
 }

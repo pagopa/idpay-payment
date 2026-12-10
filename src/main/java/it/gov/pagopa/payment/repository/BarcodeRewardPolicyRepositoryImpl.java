@@ -86,7 +86,7 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
             throw new IllegalArgumentException("rewardValue must be representable as a decimal", e);
         }
         return new BarcodeRewardPolicy(new SnapshotId(initiativeId, updateDate.toInstant()), beneficiaryType,
-                value, productCaps(config), countRange(config));
+                value, productCaps(config), countRange(config), optional(config, "organizationId", String.class));
     }
 
     private static Map<String, Long> productCaps(Document config) {
