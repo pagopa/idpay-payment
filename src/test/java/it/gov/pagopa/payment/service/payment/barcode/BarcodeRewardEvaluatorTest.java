@@ -99,8 +99,8 @@ class BarcodeRewardEvaluatorTest {
         for (long invalid : new long[]{0, -1, 10_001}) {
             assertThrows(IllegalArgumentException.class, () -> PerBarcodeVoucher.atIssuance(invalid, FULL_BUDGET));
         }
-        assertThrows(IllegalArgumentException.class,
-                () -> PerBarcodeVoucher.atIssuance(null, new Budget(0, 0, 0)));
+        var exhausted = new Budget(0, 0, 0);
+        assertThrows(IllegalArgumentException.class, () -> PerBarcodeVoucher.atIssuance(null, exhausted));
 
         var first = new Budget(700, 0, 0);
         var second = new Budget(700, 500, 1);
@@ -116,10 +116,12 @@ class BarcodeRewardEvaluatorTest {
     @Test
     void independentModeCannotBypassPublishedProductOrCountRules() {
         var voucher = new PerBarcodeVoucher(100);
+        var productPolicy = policy("30", PRODUCT_CAPS, null);
+        var countPolicy = policy("30", null, new CountRange(null, false, 1L, true));
         assertThrows(IllegalArgumentException.class,
-                () -> evaluate(policy("30", PRODUCT_CAPS, null), 500, "type-a", FULL_BUDGET, voucher));
-        assertThrows(IllegalArgumentException.class, () -> evaluate(
-                policy("30", null, new CountRange(null, false, 1L, true)), 500, null, FULL_BUDGET, voucher));
+                () -> evaluate(productPolicy, 500, "type-a", FULL_BUDGET, voucher));
+        assertThrows(IllegalArgumentException.class,
+                () -> evaluate(countPolicy, 500, null, FULL_BUDGET, voucher));
     }
 
     private static BarcodeRewardPolicy policy(String percentage, Map<String, Long> productCaps, CountRange count) {

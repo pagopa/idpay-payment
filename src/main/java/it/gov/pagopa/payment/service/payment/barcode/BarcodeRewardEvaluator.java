@@ -105,18 +105,23 @@ public final class BarcodeRewardEvaluator {
             return new Evaluation(Outcome.TRX_RULE_TRXCOUNT_FAIL, 0, available, 1);
         }
 
-        long reward = Math.min(rounded, available);
-        int countDelta = 1;
-        switch (voucher) {
-            case PerBarcodeVoucher perBarcode -> reward = Math.min(reward, perBarcode.capCents());
-            case LegacyVoucher legacy -> {
-                reward = applyLegacyCap(reward, productCap, legacy.previousRewardCents());
-                reward = applyLegacyCap(reward, legacy.capCents(), legacy.previousRewardCents());
-                // Positive pre-cap reward reaches Calculator's update gate, even if capped to zero.
-                countDelta = legacy.previousRewardCents() == null ? 1 : 0;
+        return applyVoucherCaps(voucher, Math.min(rounded, available), available, productCap);
+    }
+
+    private static Evaluation applyVoucherCaps(Voucher voucher, long reward, long available, Long productCap) {
+        return switch (voucher) {
+            case PerBarcodeVoucher(long capCents) -> {
+                long cappedReward = Math.min(reward, capCents);
+                yield new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, 1);
             }
-        }
-        return new Evaluation(Outcome.REWARDED, reward, available - reward, countDelta);
+            case LegacyVoucher(Long capCents, Long previousRewardCents) -> {
+                long cappedReward = applyLegacyCap(reward, productCap, previousRewardCents);
+                cappedReward = applyLegacyCap(cappedReward, capCents, previousRewardCents);
+                // Positive pre-cap reward reaches Calculator's update gate, even if capped to zero.
+                int countDelta = previousRewardCents == null ? 1 : 0;
+                yield new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, countDelta);
+            }
+        };
     }
 
     private static long calculateReward(BarcodeRewardPolicy policy, long amountCents) {
@@ -130,6 +135,6 @@ public final class BarcodeRewardEvaluator {
             return reward;
         }
         long used = previousReward == null ? 0 : Math.max(0, previousReward);
-        return Math.min(reward, Math.max(0, cap - used));
+        return Math.clamp(cap - used, 0, reward);
     }
 }

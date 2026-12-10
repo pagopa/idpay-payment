@@ -25,12 +25,17 @@ import java.util.Set;
 public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRepository {
 
     private static final String REWARD_VALUE_CLASS = "it.gov.pagopa.reward.dto.rule.reward.RewardValueDTO";
+    private static final String INITIATIVE_CONFIG = "initiativeConfig";
+    private static final String REWARD_RULE = "rewardRule";
+    private static final String TRX_RULE = "trxRule";
+    private static final String TRX_COUNT = "trxCount";
+    private static final String REWARD_LIMITS = "rewardLimits";
     private static final Set<String> CONFIG_FIELDS = Set.of(
             "initiativeId", "initiativeName", "organizationId", "beneficiaryBudgetCents", "productTypeBudgetCents",
             "startDate", "endDate", "dailyThreshold", "weeklyThreshold", "monthlyThreshold", "yearlyThreshold",
-            "rewardRule", "trxRule", "initiativeRewardType", "beneficiaryType", "voucherDurationDays",
+            REWARD_RULE, TRX_RULE, "initiativeRewardType", "beneficiaryType", "voucherDurationDays",
             "dynamicVoucherEnabled", "authorizationExpirationMinutes", "pdfVoucherTemplate", "pdfLogoURL");
-    private static final Set<String> TRX_FIELDS = Set.of("trxCount", "daysOfWeek", "threshold", "mccFilter", "rewardLimits");
+    private static final Set<String> TRX_FIELDS = Set.of(TRX_COUNT, "daysOfWeek", "threshold", "mccFilter", REWARD_LIMITS);
 
     private final MongoOperations mongoOperations;
 
@@ -40,7 +45,7 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
             throw new IllegalArgumentException("initiativeId is required");
         }
         Query query = Query.query(Criteria.where("_id").is(initiativeId));
-        query.fields().include("initiativeConfig", "updateDate");
+        query.fields().include(INITIATIVE_CONFIG, "updateDate");
         Document publishedRule = mongoOperations.query(RewardRule.class).as(Document.class).matching(query).oneValue();
         if (publishedRule == null) {
             throw new IllegalStateException("Published barcode reward policy is missing");
@@ -54,8 +59,8 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
 
     private static BarcodeRewardPolicy decode(String initiativeId, Document publishedRule) {
         Date updateDate = required(publishedRule, "updateDate", Date.class);
-        Document config = required(publishedRule, "initiativeConfig", Document.class);
-        requireOnly(config, CONFIG_FIELDS, "initiativeConfig");
+        Document config = required(publishedRule, INITIATIVE_CONFIG, Document.class);
+        requireOnly(config, CONFIG_FIELDS, INITIATIVE_CONFIG);
         if (!initiativeId.equals(config.get("initiativeId")) || !"DISCOUNT".equals(config.get("initiativeRewardType"))) {
             throw new IllegalArgumentException("initiativeConfig must match the requested DISCOUNT initiative");
         }
@@ -70,8 +75,8 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
             default -> throw new IllegalArgumentException("beneficiaryType must be PF or NF");
         };
 
-        Document reward = required(config, "rewardRule", Document.class);
-        requireOnly(reward, Set.of("_class", "rewardValueType", "rewardValue"), "rewardRule");
+        Document reward = required(config, REWARD_RULE, Document.class);
+        requireOnly(reward, Set.of("_class", "rewardValueType", "rewardValue"), REWARD_RULE);
         if (!REWARD_VALUE_CLASS.equals(reward.get("_class")) || !"PERCENTAGE".equals(reward.get("rewardValueType"))) {
             throw new IllegalArgumentException("rewardRule must be a flat PERCENTAGE RewardValueDTO");
         }
@@ -85,37 +90,34 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
         } catch (ArithmeticException e) {
             throw new IllegalArgumentException("rewardValue must be representable as a decimal", e);
         }
+        Document productCaps = optional(config, "productTypeBudgetCents", Document.class);
         return new BarcodeRewardPolicy(new SnapshotId(initiativeId, updateDate.toInstant()), beneficiaryType,
-                value, productCaps(config), countRange(config));
+                value, productCaps == null ? null : decodeProductCaps(productCaps), countRange(config));
     }
 
-    private static Map<String, Long> productCaps(Document config) {
-        Document productCaps = optional(config, "productTypeBudgetCents", Document.class);
-        if (productCaps == null) {
-            return null;
-        }
+    private static Map<String, Long> decodeProductCaps(Document productCaps) {
         Map<String, Long> caps = new HashMap<>();
         productCaps.keySet().forEach(key -> caps.put(key, required(productCaps, key, Long.class)));
         return caps;
     }
 
     private static CountRange countRange(Document config) {
-        Document trxRule = optional(config, "trxRule", Document.class);
+        Document trxRule = optional(config, TRX_RULE, Document.class);
         if (trxRule == null) {
             return null;
         }
-        requireOnly(trxRule, TRX_FIELDS, "trxRule");
-        for (String field : List.of("daysOfWeek", "threshold", "mccFilter", "rewardLimits")) {
+        requireOnly(trxRule, TRX_FIELDS, TRX_RULE);
+        for (String field : List.of("daysOfWeek", "threshold", "mccFilter", REWARD_LIMITS)) {
             Object value = trxRule.get(field);
-            if (value != null && !("rewardLimits".equals(field) && value instanceof List<?> limits && limits.isEmpty())) {
+            if (value != null && !(REWARD_LIMITS.equals(field) && value instanceof List<?> limits && limits.isEmpty())) {
                 throw new IllegalArgumentException("Unsupported trxRule predicate: " + field);
             }
         }
-        Document count = optional(trxRule, "trxCount", Document.class);
+        Document count = optional(trxRule, TRX_COUNT, Document.class);
         if (count == null) {
             return null;
         }
-        requireOnly(count, Set.of("from", "fromIncluded", "to", "toIncluded"), "trxCount");
+        requireOnly(count, Set.of("from", "fromIncluded", "to", "toIncluded"), TRX_COUNT);
         return new CountRange(optional(count, "from", Long.class), required(count, "fromIncluded", Boolean.class),
                 optional(count, "to", Long.class), required(count, "toIncluded", Boolean.class));
     }
