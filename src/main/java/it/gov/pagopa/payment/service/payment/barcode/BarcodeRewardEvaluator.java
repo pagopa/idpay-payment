@@ -23,34 +23,22 @@ public final class BarcodeRewardEvaluator {
         }
     }
 
-    // The caller must obtain the mode from a verified policy/ownership contract, not from the request.
-    public sealed interface Voucher permits LegacyVoucher, PerBarcodeVoucher {
-    }
-
-    public record LegacyVoucher(Long capCents, Long previousRewardCents) implements Voucher {
-        public LegacyVoucher {
-            if (capCents != null && capCents < 0) {
-                throw new IllegalArgumentException("Legacy voucher cap must be nonnegative");
-            }
-        }
-    }
-
-    public record PerBarcodeVoucher(long capCents) implements Voucher {
-        public PerBarcodeVoucher {
+    public record Voucher(long capCents) {
+        public Voucher {
             if (capCents <= 0) {
-                throw new IllegalArgumentException("Stored per-barcode cap must be positive");
+                throw new IllegalArgumentException("Stored voucher cap must be positive");
             }
         }
 
-        public static PerBarcodeVoucher atIssuance(Long selectedCapCents, Budget budget) {
+        public static Voucher atIssuance(Long selectedCapCents, Budget budget) {
             long available = budget.availableCents();
             if (available == 0) {
-                throw new IllegalArgumentException("Cannot set a per-barcode cap on an exhausted budget");
+                throw new IllegalArgumentException("Cannot set a voucher cap on an exhausted budget");
             }
             if (selectedCapCents != null && (selectedCapCents <= 0 || selectedCapCents > available)) {
-                throw new IllegalArgumentException("Selected per-barcode cap must be positive and within the available budget");
+                throw new IllegalArgumentException("Selected voucher cap must be positive and within the available budget");
             }
-            return new PerBarcodeVoucher(selectedCapCents == null ? available : selectedCapCents);
+            return new Voucher(selectedCapCents == null ? available : selectedCapCents);
         }
     }
 
@@ -71,14 +59,10 @@ public final class BarcodeRewardEvaluator {
      * policy's counter outcome, not permission to persist a rejection, refund, or replay.
      */
     public static Evaluation evaluate(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
-                                      Budget budget, Voucher voucher) {
+                                      Budget budget, Voucher voucher, Long previousRewardCents) {
         Objects.requireNonNull(policy, "policy is required");
         Objects.requireNonNull(budget, "budget is required");
-        Objects.requireNonNull(voucher, "voucher mode is required");
-        boolean independent = voucher instanceof PerBarcodeVoucher;
-        if (independent && (policy.productCapsCents() != null || policy.countRange() != null)) {
-            throw new IllegalArgumentException("Per-barcode vouchers require a policy without product or count limits");
-        }
+        Objects.requireNonNull(voucher, "voucher is required");
 
         long available = budget.availableCents();
         if (eligibleAmountCents <= 0) {
@@ -105,23 +89,16 @@ public final class BarcodeRewardEvaluator {
             return new Evaluation(Outcome.TRX_RULE_TRXCOUNT_FAIL, 0, available, 1);
         }
 
-        return applyVoucherCaps(voucher, Math.min(rounded, available), available, productCap);
+        return applyConfiguredCaps(voucher.capCents(), Math.min(rounded, available), available, productCap,
+                previousRewardCents);
     }
 
-    private static Evaluation applyVoucherCaps(Voucher voucher, long reward, long available, Long productCap) {
-        return switch (voucher) {
-            case PerBarcodeVoucher(long capCents) -> {
-                long cappedReward = Math.min(reward, capCents);
-                yield new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, 1);
-            }
-            case LegacyVoucher(Long capCents, Long previousRewardCents) -> {
-                long cappedReward = applyLegacyCap(reward, productCap, previousRewardCents);
-                cappedReward = applyLegacyCap(cappedReward, capCents, previousRewardCents);
-                // Positive pre-cap reward reaches Calculator's update gate, even if capped to zero.
-                int countDelta = previousRewardCents == null ? 1 : 0;
-                yield new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, countDelta);
-            }
-        };
+    private static Evaluation applyConfiguredCaps(long voucherCapCents, long reward, long available, Long productCap,
+                                                  Long previousRewardCents) {
+        long cappedReward = applyCap(reward, productCap, previousRewardCents);
+        cappedReward = applyCap(cappedReward, voucherCapCents, previousRewardCents);
+        int countDelta = previousRewardCents == null ? 1 : 0;
+        return new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, countDelta);
     }
 
     private static long calculateReward(BarcodeRewardPolicy policy, long amountCents) {
@@ -130,7 +107,7 @@ public final class BarcodeRewardEvaluator {
         return factor.multiply(BigDecimal.valueOf(amountCents)).setScale(0, RoundingMode.HALF_DOWN).longValueExact();
     }
 
-    private static long applyLegacyCap(long reward, Long cap, Long previousReward) {
+    private static long applyCap(long reward, Long cap, Long previousReward) {
         if (cap == null) {
             return reward;
         }
