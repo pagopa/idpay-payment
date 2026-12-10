@@ -75,3 +75,38 @@ P00 made no code or interface changes.
 `BarcodeRewardEvaluator` takes the policy, eligible cents, the already-enriched product type (if any), a beneficiary budget snapshot, and an explicit voucher mode. It returns the outcome, reward, remaining balance after the proposed reward, and count delta without reserving or writing anything. Legacy evaluation keeps the cumulative beneficiary ceiling separate from the transaction voucher and product ceilings; only supplied previous reward for the transaction reduces the latter two. It distinguishes a rounded-zero rejection from a positive reward capped to zero, and a sole count rejection from an invalid product. The independent mode rejects product/count policies and keeps the selected cap fixed at issuance; later evaluation clips against then-available balance rather than revalidating the stored cap. No initiative ID selects this mode.
 
 These fixtures cover supported rule arithmetic, not end-to-end Calculator parity. In particular, exhaustion is derived from the supplied grant and allocation, not a legacy persisted exhaustion flag. GTIN lookup and its boundary errors remain in the existing validation path. Count deltas model the Calculator update gate or the independent-mode successful authorization rule; they do not establish which rejected synchronous attempts Calculator persisted. Preview writes, requested-reward/version checks, reversal and refund counter transitions, and replay/idempotency are not implemented here. Confirm target snapshots, voucher mode, validator settings, and exclusive ownership before activation.
+
+## P03 inactive Wallet initialization contract
+
+Wallet owns eligibility and sends the **original assigned** `beneficiaryBudgetCents` unchanged. For `ONBOARDING_OK`, it must use the same release-versioned ownership manifest as Payment and invoke exactly one owner. Once opted in, a missing or invalid classification is an error, not a Calculator fallback. `JOINED` does not initialize a grant.
+
+The ownership contract is `app.bar-code.budget-ownership` (`enabled` defaults to `false`; `initiatives` defaults to empty). For example, using placeholder IDs only:
+
+```yaml
+app:
+  bar-code:
+    budget-ownership:
+      enabled: false
+      initiatives:
+        "[payment-example]":
+          owner: PAYMENT
+          policy-update-date: "2026-11-30T09:00:00Z"
+          voucher-mode: PER_BARCODE
+        "[calculator-example]":
+          owner: CALCULATOR
+```
+
+Enabled manifests require explicit classifications. `PAYMENT` requires the exact published Mongo `updateDate` (UTC ISO-8601 timestamp) and the voucher mode `LEGACY` or `PER_BARCODE` for downstream P02 policy selection; initialization itself does not calculate a voucher. `CALCULATOR` takes neither field. Payment matches the snapshot `(initiativeId, updateDate)` and takes beneficiary type from that policy before it starts the repository write. Keep the shared manifest in version control and align both services from the same release source; manage caller credentials separately.
+
+The controller is absent when disabled. The internal-only operation is `POST /idpay/internal/payment/bar-code/budgets/initialize`, with `Content-Type: application/json` and `X-Wallet-Budget-Token`. The JSON fields are `initiativeId` and `userId` (nonblank), `familyId` (required and nonblank for households, ignored for individuals), and `beneficiaryBudgetCents` (a JSON integer from zero through signed 64-bit max). The first grant and an identical replay return `204` with no body; a replay does not reset allocation, count or version. Members of one household resolve to the same budget. Payment never derives the grant from a rule cap or a wallet balance.
+
+| HTTP status | Error code | Meaning |
+| --- | --- | --- |
+| 400 | `PAYMENT_INVALID_REQUEST` | Invalid body or required field |
+| 403 | `PAYMENT_BARCODE_BUDGET_CALLER_FORBIDDEN` | Missing or invalid Wallet credential on a valid request |
+| 403 | `PAYMENT_BARCODE_BUDGET_NOT_OWNED` | Initiative explicitly belongs to Calculator |
+| 409 | `PAYMENT_BARCODE_BUDGET_OWNER_UNKNOWN` | Initiative is not classified |
+| 409 | `PAYMENT_BARCODE_BUDGET_GRANT_CONFLICT` | Same beneficiary key with a different original grant |
+| 503 | `PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE` | Published policy is missing, unsupported or no longer matches the configured snapshot |
+
+Before enabling, provision a dedicated Wallet-only token from at least 32 random bytes (base64url unpadded) in Wallet and in Payment's `app.bar-code.budget-initialization.wallet-token` secret property. Payment will not start the enabled endpoint without a token of the required format. Restrict the route to authenticated Wallet traffic on private TLS ingress or the service mesh; exclude it from public gateways, and redact the credential from request logging and tracing. The internal URI alone grants no access. This repository does not establish release ingress restrictions, deployed Wallet identity, the completeness of the ownership catalog or exclusive-writer evidence: verify those gates before activation. Extended barcode behavior, other spend paths and deployment configuration are unchanged.
