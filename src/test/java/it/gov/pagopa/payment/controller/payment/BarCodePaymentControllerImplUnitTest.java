@@ -55,7 +55,7 @@ class BarCodePaymentControllerImplUnitTest {
         when(barCodePaymentService.previewPayment(initiativeId, trxCode, Map.of("customField", "customValue"), 100L))
                 .thenReturn(previewPaymentResultDTO);
 
-        PreviewPaymentResponseDTO result = controller.previewPayment(initiativeId, trxCode, request);
+        PreviewPaymentResponseDTO result = controller.previewPayment(initiativeId, trxCode, request, null);
 
         Assertions.assertEquals("trxCode", result.getTrxCode());
         Assertions.assertEquals(Map.of("customField", "validatedValue"), result.getAdditionalProperties());
@@ -85,7 +85,7 @@ class BarCodePaymentControllerImplUnitTest {
         when(barCodePaymentService.previewPayment(initiativeId, trxCode, Map.of("customField", "customValue"), 100L))
                 .thenReturn(previewPaymentResultDTO);
 
-        PreviewPaymentResponseDTO result = controller.previewPayment(initiativeId, trxCode, request);
+        PreviewPaymentResponseDTO result = controller.previewPayment(initiativeId, trxCode, request, null);
 
         Assertions.assertEquals("trxCode", result.getTrxCode());
         Assertions.assertEquals(Map.of("customField", "validatedValue"), result.getAdditionalProperties());
