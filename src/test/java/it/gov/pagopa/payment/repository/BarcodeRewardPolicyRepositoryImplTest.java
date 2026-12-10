@@ -26,8 +26,8 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.HOUSEHOLD;
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.INDIVIDUAL;
+import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
+import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.PF;
 import static org.junit.jupiter.api.Assertions.*;
 
 @MongoTest
@@ -61,7 +61,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
                         .append("to", 5L).append("toIncluded", false)).append("rewardLimits", List.of()));
         store(rule);
 
-        assertEquals(new BarcodeRewardPolicy(new SnapshotId(INITIATIVE_ID, UPDATE_DATE), HOUSEHOLD,
+        assertEquals(new BarcodeRewardPolicy(new SnapshotId(INITIATIVE_ID, UPDATE_DATE), NF,
                 new BigDecimal("30.1250"), Map.of("type-a", 3000L, "type-b", 7000L),
                 new CountRange(2L, true, 5L, false)), policies.getPublishedPolicy(INITIATIVE_ID));
         assertEquals("Fixture", legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig().getInitiativeName());
@@ -80,7 +80,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
         config(rule).put("beneficiaryType", "PF");
         store(rule);
         BarcodeRewardPolicy policy = policies.getPublishedPolicy(INITIATIVE_ID);
-        assertEquals(INDIVIDUAL, policy.beneficiaryType());
+        assertEquals(PF, policy.beneficiaryType());
         assertNull(policy.productCapsCents());
         assertNull(policy.countRange());
     }

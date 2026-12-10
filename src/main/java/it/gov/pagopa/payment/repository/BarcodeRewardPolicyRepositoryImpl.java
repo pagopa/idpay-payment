@@ -3,7 +3,7 @@ package it.gov.pagopa.payment.repository;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
-import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.model.RewardRule;
 import lombok.RequiredArgsConstructor;
 import org.bson.Document;
@@ -65,8 +65,8 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
             }
         }
         BeneficiaryType beneficiaryType = switch (required(config, "beneficiaryType", String.class)) {
-            case "PF" -> BeneficiaryType.INDIVIDUAL;
-            case "NF" -> BeneficiaryType.HOUSEHOLD;
+            case "PF" -> BeneficiaryType.PF;
+            case "NF" -> BeneficiaryType.NF;
             default -> throw new IllegalArgumentException("beneficiaryType must be PF or NF");
         };
 

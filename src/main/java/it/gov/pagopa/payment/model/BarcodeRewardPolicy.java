@@ -1,6 +1,6 @@
 package it.gov.pagopa.payment.model;
 
-import it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 
 import java.math.BigDecimal;
 import java.time.Instant;

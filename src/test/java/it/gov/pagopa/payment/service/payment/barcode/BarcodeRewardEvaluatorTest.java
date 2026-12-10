@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 
-import static it.gov.pagopa.payment.model.BeneficiarySpendBudgetKey.BeneficiaryType.HOUSEHOLD;
+import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome.*;
 import static it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.evaluate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -123,7 +123,7 @@ class BarcodeRewardEvaluatorTest {
     }
 
     private static BarcodeRewardPolicy policy(String percentage, Map<String, Long> productCaps, CountRange count) {
-        return new BarcodeRewardPolicy(new SnapshotId("initiative", Instant.EPOCH), HOUSEHOLD,
+        return new BarcodeRewardPolicy(new SnapshotId("initiative", Instant.EPOCH), NF,
                 new BigDecimal(percentage), productCaps, count);
     }
 }
