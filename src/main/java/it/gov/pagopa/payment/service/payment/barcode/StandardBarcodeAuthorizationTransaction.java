@@ -107,14 +107,7 @@ class StandardBarcodeAuthorizationTransaction {
                 : BarcodeRewardEvaluator.calculateReward(owned.policy(), enriched.getAmountCents());
         long amountDelta = countDelta == 0 ? 0 : enriched.getEffectiveAmountCents();
         var committed = allocate(payment, budget, live.rewardCents(), countDelta, amountDelta);
-        var counters = RewardCounters.builder()
-                .initiativeBudgetCents(committed.initialAmountCents())
-                .totalRewardCents(committed.allocatedSpendCents())
-                .totalAmountCents(committed.totalAmountCents())
-                .trxNumber(committed.transactionCount())
-                .version(committed.budgetVersion())
-                .exhaustedBudget(committed.allocatedSpendCents() == committed.initialAmountCents())
-                .build();
+        var counters = budgetCounters(committed);
         var reward = new Reward(payment.getInitiativeId(), owned.policy().organizationId(), provided, live.rewardCents());
         reward.setCounters(counters);
         payment.setRewards(Map.of(payment.getInitiativeId(), reward));
@@ -137,7 +130,21 @@ class StandardBarcodeAuthorizationTransaction {
         } catch (EntityNotFoundException e) {
             throw notFound(trxCode);
         }
+        if (!Objects.equals(trxCode, payment.getTrxCode())) {
+            throw notFound(trxCode);
+        }
         return payment;
+    }
+
+    static RewardCounters budgetCounters(BeneficiaryBudget budget) {
+        return RewardCounters.builder()
+                .initiativeBudgetCents(budget.initialAmountCents())
+                .totalRewardCents(budget.allocatedSpendCents())
+                .totalAmountCents(budget.totalAmountCents())
+                .trxNumber(budget.transactionCount())
+                .version(budget.budgetVersion())
+                .exhaustedBudget(budget.allocatedSpendCents() == budget.initialAmountCents())
+                .build();
     }
 
     static boolean canAuthorize(Transaction payment) {
