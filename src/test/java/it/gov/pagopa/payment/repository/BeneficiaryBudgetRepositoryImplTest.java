@@ -177,7 +177,7 @@ class BeneficiaryBudgetRepositoryImplTest {
 
     private void seedExistingSpend(BeneficiaryBudgetKey key) {
         assertEquals(1, jdbc.update("UPDATE " + TABLE + """
-                 SET allocated_spend_cents = 125, trx_number = 2, budget_version = 3
+                 SET allocated_spend_cents = 125, transaction_count = 2, budget_version = 3
                  WHERE initiative_id = ? AND beneficiary_type = ? AND beneficiary_id = ?
                 """, key.initiativeId(), key.beneficiaryType().name(), key.beneficiaryId()));
     }

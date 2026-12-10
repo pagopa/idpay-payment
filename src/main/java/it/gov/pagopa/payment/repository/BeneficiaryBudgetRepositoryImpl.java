@@ -19,7 +19,7 @@ import java.util.Optional;
 public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetRepository {
 
     private static final String SELECT = """
-            SELECT initial_amount_cents, allocated_spend_cents, trx_number, budget_version
+            SELECT initial_amount_cents, allocated_spend_cents, transaction_count, budget_version
             FROM "idpay-pagamenti".beneficiary_budget
             WHERE initiative_id = :initiativeId
               AND beneficiary_type = :beneficiaryType
@@ -71,7 +71,7 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
                 key,
                 rs.getLong("initial_amount_cents"),
                 rs.getLong("allocated_spend_cents"),
-                rs.getLong("trx_number"),
+                rs.getLong("transaction_count"),
                 rs.getLong("budget_version"))).optional();
     }
 
