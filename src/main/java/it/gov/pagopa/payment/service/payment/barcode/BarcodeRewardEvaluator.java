@@ -11,15 +11,16 @@ public final class BarcodeRewardEvaluator {
     private BarcodeRewardEvaluator() {
     }
 
-    public record Budget(long grantCents, long allocatedSpendCents, long previousCount) {
+    public record Budget(long initialAmountCents, long allocatedSpendCents, long previousCount) {
         public Budget {
-            if (grantCents < 0 || allocatedSpendCents < 0 || allocatedSpendCents > grantCents || previousCount < 0) {
+            if (initialAmountCents < 0 || allocatedSpendCents < 0 || allocatedSpendCents > initialAmountCents
+                    || previousCount < 0) {
                 throw new IllegalArgumentException("Invalid beneficiary budget or count");
             }
         }
 
         public long availableCents() {
-            return grantCents - allocatedSpendCents;
+            return initialAmountCents - allocatedSpendCents;
         }
     }
 
