@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 import static it.gov.pagopa.payment.constants.PaymentConstants.API_VERSION_HEADER;
 import static it.gov.pagopa.payment.constants.PaymentConstants.BARCODE_CREATION_V2;
+import static it.gov.pagopa.payment.constants.PaymentConstants.PREVIEW_PAYMENT_V3;
 
 @RequestMapping("/idpay/payment")
 public interface BarCodePaymentController {
@@ -53,7 +54,17 @@ public interface BarCodePaymentController {
     PreviewPaymentResponseDTO previewPayment(
             @PathVariable("initiativeId") String initiativeId,
             @PathVariable("trxCode") String trxCode,
-            @RequestBody @Valid PreviewPaymentRequestDTO previewPaymentRequestDTO
+            @RequestBody @Valid PreviewPaymentRequestDTO previewPaymentRequestDTO,
+            @RequestHeader(value = API_VERSION_HEADER, required = false) String apiVersion
+    );
+
+    @PutMapping(value = "/initiatives/{initiativeId}/bar-code/{trxCode}/preview", headers = API_VERSION_HEADER + "=" + PREVIEW_PAYMENT_V3)
+    @ResponseStatus(code = HttpStatus.OK)
+    PreviewPaymentResponseDTO previewPaymentV3(
+            @PathVariable("initiativeId") String initiativeId,
+            @PathVariable("trxCode") String trxCode,
+            @RequestBody @Valid PreviewPaymentRequestDTO previewPaymentRequestDTO,
+            @RequestHeader(API_VERSION_HEADER) String apiVersion
     );
 
     @GetMapping("/initiatives/{initiativeId}/bar-code")
