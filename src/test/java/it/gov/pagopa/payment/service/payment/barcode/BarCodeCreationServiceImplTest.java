@@ -3,6 +3,7 @@ package it.gov.pagopa.payment.service.payment.barcode;
 import it.gov.pagopa.payment.connector.rest.wallet.WalletConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
 import it.gov.pagopa.payment.constants.PaymentConstants;
+import it.gov.pagopa.payment.controller.payment.BarCodePaymentControllerImpl;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
@@ -18,7 +19,9 @@ import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceExcepti
 import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.service.payment.BarCodePaymentServiceImpl;
 import it.gov.pagopa.payment.service.payment.TransactionService;
+import it.gov.pagopa.payment.service.pdf.PdfService;
 import it.gov.pagopa.payment.test.fakers.TransactionBarCodeResponseFaker;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import it.gov.pagopa.payment.test.fakers.WalletDTOFaker;
@@ -35,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -44,9 +48,14 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 @ExtendWith(MockitoExtension.class)
 class BarCodeCreationServiceImplTest {
@@ -113,9 +122,36 @@ class BarCodeCreationServiceImplTest {
                 Arguments.of(true, 400L, 15, 400L, 15),
                 Arguments.of(true, 500L, null, 500L, 5),
                 Arguments.of(true, 400L, 0, 400L, 5),
-                Arguments.of(true, null, 15, 500L, 5),
-                Arguments.of(false, 600L, 15, 500L, 5),
+                Arguments.of(true, null, 15, 500L, 15),
+                Arguments.of(false, 600L, 15, 500L, 15),
+                Arguments.of(null, null, 15, 500L, 15),
                 Arguments.of(null, null, null, 500L, 5));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void postV2UsesConfiguredDurationWithOrWithoutRequestedAmount(boolean amountProvided) throws Exception {
+        stubStandardVoucher(true, 12);
+        TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
+        BarCodeCreationServiceImpl creationService = new BarCodeCreationServiceImpl(
+                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock,
+                authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
+        BarCodePaymentServiceImpl paymentService = new BarCodePaymentServiceImpl(
+                creationService, mock(BarCodeCaptureService.class), mock(BarCodeAuthPaymentService.class), mock(RetrieveActiveBarcode.class));
+        BarCodePaymentControllerImpl controller = new BarCodePaymentControllerImpl(paymentService, mock(PdfService.class));
+        String body = amountProvided
+                ? "{\"initiativeId\":\"INITIATIVEID\",\"voucherAmountCents\":400}"
+                : "{\"initiativeId\":\"INITIATIVEID\"}";
+
+        standaloneSetup(controller).build().perform(post("/idpay/payment/bar-code")
+                        .header("X-API-Version", "v2")
+                        .header("x-user-id", "USERID")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.voucherAmountCents").value(amountProvided ? 400 : 500))
+                .andExpect(jsonPath("$.residualBudgetCents").value(500))
+                .andExpect(jsonPath("$.trxExpirationSeconds").value(720));
     }
 
     @Test
