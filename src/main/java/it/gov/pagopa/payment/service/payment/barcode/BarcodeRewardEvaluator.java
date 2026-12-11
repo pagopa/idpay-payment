@@ -77,8 +77,8 @@ public final class BarcodeRewardEvaluator {
             return new Evaluation(Outcome.TRX_RULE_TRXCOUNT_FAIL, 0, available, 1);
         }
 
-        long rounded = calculateReward(policy, eligibleAmountCents);
-        if (rounded == 0) {
+        long calculatedRewardCents = calculateReward(policy, eligibleAmountCents);
+        if (calculatedRewardCents == 0) {
             return new Evaluation(Outcome.NO_REWARD, 0, available, 0);
         }
 
@@ -89,7 +89,7 @@ public final class BarcodeRewardEvaluator {
                 return new Evaluation(Outcome.TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, available, 0);
             }
         }
-        return applyConfiguredCaps(voucher.capCents(), Math.min(rounded, available), available, productCap,
+        return applyConfiguredCaps(voucher.capCents(), Math.min(calculatedRewardCents, available), available, productCap,
                 previousRewardCents);
     }
 
