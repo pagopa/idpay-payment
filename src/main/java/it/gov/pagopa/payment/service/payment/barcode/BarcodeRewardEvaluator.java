@@ -73,10 +73,12 @@ public final class BarcodeRewardEvaluator {
             return new Evaluation(Outcome.BUDGET_EXHAUSTED, 0, 0, 0);
         }
 
-        boolean countRuleRejectsNextTransaction = policy.countRange() != null
-                && !policy.countRange().allowsNext(budget.previousCount());
-        long rounded = countRuleRejectsNextTransaction ? 0 : calculateReward(policy, eligibleAmountCents);
-        if (!countRuleRejectsNextTransaction && rounded == 0) {
+        if (policy.countRange() != null && !policy.countRange().allowsNext(budget.previousCount())) {
+            return new Evaluation(Outcome.TRX_RULE_TRXCOUNT_FAIL, 0, available, 1);
+        }
+
+        long rounded = calculateReward(policy, eligibleAmountCents);
+        if (rounded == 0) {
             return new Evaluation(Outcome.NO_REWARD, 0, available, 0);
         }
 
@@ -87,10 +89,6 @@ public final class BarcodeRewardEvaluator {
                 return new Evaluation(Outcome.TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, available, 0);
             }
         }
-        if (countRuleRejectsNextTransaction) {
-            return new Evaluation(Outcome.TRX_RULE_TRXCOUNT_FAIL, 0, available, 1);
-        }
-
         return applyConfiguredCaps(voucher.capCents(), Math.min(rounded, available), available, productCap,
                 previousRewardCents);
     }

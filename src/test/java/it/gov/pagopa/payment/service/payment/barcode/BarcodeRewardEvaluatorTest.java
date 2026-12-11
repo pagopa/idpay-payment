@@ -66,14 +66,14 @@ class BarcodeRewardEvaluatorTest {
     }
 
     @Test
-    void oneSpendCountsSoleCountRejectionButNotProductFailureOrRoundedZeroReward() {
+    void countRuleFailurePrecedesProductTypeFailureAndRoundedZeroReward() {
         var oneSpend = policy("30", PRODUCT_CAPS, new CountRange(null, false, 1L, true));
         assertEquals(new Evaluation(REWARDED, 30, 9_970, 1),
                 evaluate(oneSpend, 100, "type-a", FULL_BUDGET, FULL_BUDGET_VOUCHER));
         var after = new Budget(10_000, 30, 1);
         assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 9_970, 1),
                 evaluate(oneSpend, 100, "type-a", after, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, 9_970, 0),
+        assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 9_970, 1),
                 evaluate(oneSpend, 100, "unknown", after, FULL_BUDGET_VOUCHER));
         assertEquals(new Evaluation(NO_REWARD, 0, 10_000, 0),
                 evaluate(oneSpend, 1, "type-a", FULL_BUDGET, FULL_BUDGET_VOUCHER));
