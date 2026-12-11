@@ -3,6 +3,7 @@ package it.gov.pagopa.payment.service.payment.barcode;
 import it.gov.pagopa.payment.connector.rest.wallet.WalletConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
 import it.gov.pagopa.payment.constants.PaymentConstants;
+import it.gov.pagopa.payment.controller.payment.BarCodePaymentControllerImpl;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
@@ -18,7 +19,9 @@ import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceExcepti
 import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.service.payment.BarCodePaymentServiceImpl;
 import it.gov.pagopa.payment.service.payment.TransactionService;
+import it.gov.pagopa.payment.service.pdf.PdfService;
 import it.gov.pagopa.payment.test.fakers.TransactionBarCodeResponseFaker;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import it.gov.pagopa.payment.test.fakers.WalletDTOFaker;
@@ -30,11 +33,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -44,9 +49,14 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 @ExtendWith(MockitoExtension.class)
 class BarCodeCreationServiceImplTest {
@@ -113,14 +123,47 @@ class BarCodeCreationServiceImplTest {
                 Arguments.of(true, 400L, 15, 400L, 15),
                 Arguments.of(true, 500L, null, 500L, 5),
                 Arguments.of(true, 400L, 0, 400L, 5),
-                Arguments.of(true, null, 15, 500L, 5),
-                Arguments.of(false, 600L, 15, 500L, 5),
+                Arguments.of(true, null, 15, 500L, 15),
+                Arguments.of(false, 600L, 15, 500L, 15),
+                Arguments.of(null, null, 15, 500L, 15),
                 Arguments.of(null, null, null, 500L, 5));
     }
 
-    @Test
-    void createLegacyTransaction_UsesInitialBudgetAndDefaultDuration() {
-        stubStandardVoucher(true, 15);
+    @ParameterizedTest
+    @CsvSource({"v2,true,400,500", "v2,false,500,500", "v1,false,1000,1000", ",false,1000,1000"})
+    void postUsesConfiguredDurationForEveryStandardVoucher(String apiVersion, boolean amountProvided,
+                                                           int expectedAmountCents, int expectedBudgetCents) throws Exception {
+        stubStandardVoucher(true, 12);
+        TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
+        BarCodeCreationServiceImpl creationService = new BarCodeCreationServiceImpl(
+                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock,
+                authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
+        BarCodePaymentServiceImpl paymentService = new BarCodePaymentServiceImpl(
+                creationService, mock(BarCodeCaptureService.class), mock(BarCodeAuthPaymentService.class), mock(RetrieveActiveBarcode.class));
+        BarCodePaymentControllerImpl controller = new BarCodePaymentControllerImpl(paymentService, mock(PdfService.class));
+        String body = amountProvided
+                ? "{\"initiativeId\":\"INITIATIVEID\",\"voucherAmountCents\":400}"
+                : "{\"initiativeId\":\"INITIATIVEID\"}";
+
+        var request = post("/idpay/payment/bar-code")
+                .header("x-user-id", "USERID")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+        if (apiVersion != null) {
+            request.header("X-API-Version", apiVersion);
+        }
+
+        standaloneSetup(controller).build().perform(request)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.voucherAmountCents").value(expectedAmountCents))
+                .andExpect(jsonPath("$.residualBudgetCents").value(expectedBudgetCents))
+                .andExpect(jsonPath("$.trxExpirationSeconds").value(720));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"15,15", "0,5", "-1,5", ",5"})
+    void createLegacyTransaction_UsesInitialBudgetAndResolvesDuration(Integer configuredMinutes, int expectedMinutes) {
+        stubStandardVoucher(true, configuredMinutes);
         TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
         BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
                 rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock,
@@ -133,10 +176,10 @@ class BarCodeCreationServiceImplTest {
         verify(transactionServiceMock).generateTrxCodeAndSave(saved.capture(), anyString());
         Transaction transaction = saved.getValue();
         Assertions.assertEquals(1000L, transaction.getVoucherAmountCents());
-        Assertions.assertEquals(transaction.getTrxDate().plusMinutes(authorizationExpirationMinutes), transaction.getTrxEndDate());
+        Assertions.assertEquals(transaction.getTrxDate().plusMinutes(expectedMinutes), transaction.getTrxEndDate());
         Assertions.assertEquals(1000L, response.getVoucherAmountCents());
         Assertions.assertEquals(1000L, response.getResidualBudgetCents());
-        Assertions.assertEquals(authorizationExpirationMinutes * 60L, response.getTrxExpirationSeconds());
+        Assertions.assertEquals(expectedMinutes * 60L, response.getTrxExpirationSeconds());
     }
 
     @ParameterizedTest

@@ -89,7 +89,6 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             Long responseBudgetCents = useVoucherCreationV2 ? wallet.getAmountCents() : wallet.getInitialAmountCents();
             Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
             Long voucherAmountCents = responseBudgetCents;
-            int expirationMinutes = authorizationExpirationMinutes;
             if (useVoucherCreationV2 && Boolean.TRUE.equals(initiative.getDynamicVoucherEnabled()) && requestedAmountCents != null) {
                 if (requestedAmountCents <= 0L) {
                     throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The voucher amount must be positive");
@@ -98,11 +97,10 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                     throw new VoucherAmountExceedsBalanceException(initiativeId);
                 }
                 voucherAmountCents = requestedAmountCents;
-                Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
-                if (configuredMinutes != null && configuredMinutes > 0) {
-                    expirationMinutes = configuredMinutes;
-                }
             }
+            Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
+            int expirationMinutes = configuredMinutes != null && configuredMinutes > 0
+                    ? configuredMinutes : authorizationExpirationMinutes;
             Transaction transaction = generateAndSaveTransaction(
                     new TransactionBarCodeCreationRequest(initiativeId, voucherAmountCents),
                     channel, userId, false, initiative, expirationMinutes);
