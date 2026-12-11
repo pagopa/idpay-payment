@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -129,8 +130,9 @@ class BarCodeCreationServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void postV2UsesConfiguredDurationWithOrWithoutRequestedAmount(boolean amountProvided) throws Exception {
+    @CsvSource({"v2,true,400,500", "v2,false,500,500", "v1,false,1000,1000", ",false,1000,1000"})
+    void postUsesConfiguredDurationForEveryStandardVoucher(String apiVersion, boolean amountProvided,
+                                                           int expectedAmountCents, int expectedBudgetCents) throws Exception {
         stubStandardVoucher(true, 12);
         TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
         BarCodeCreationServiceImpl creationService = new BarCodeCreationServiceImpl(
@@ -143,20 +145,25 @@ class BarCodeCreationServiceImplTest {
                 ? "{\"initiativeId\":\"INITIATIVEID\",\"voucherAmountCents\":400}"
                 : "{\"initiativeId\":\"INITIATIVEID\"}";
 
-        standaloneSetup(controller).build().perform(post("/idpay/payment/bar-code")
-                        .header("X-API-Version", "v2")
-                        .header("x-user-id", "USERID")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+        var request = post("/idpay/payment/bar-code")
+                .header("x-user-id", "USERID")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+        if (apiVersion != null) {
+            request.header("X-API-Version", apiVersion);
+        }
+
+        standaloneSetup(controller).build().perform(request)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.voucherAmountCents").value(amountProvided ? 400 : 500))
-                .andExpect(jsonPath("$.residualBudgetCents").value(500))
+                .andExpect(jsonPath("$.voucherAmountCents").value(expectedAmountCents))
+                .andExpect(jsonPath("$.residualBudgetCents").value(expectedBudgetCents))
                 .andExpect(jsonPath("$.trxExpirationSeconds").value(720));
     }
 
-    @Test
-    void createLegacyTransaction_UsesInitialBudgetAndDefaultDuration() {
-        stubStandardVoucher(true, 15);
+    @ParameterizedTest
+    @CsvSource({"15,15", "0,5", "-1,5", ",5"})
+    void createLegacyTransaction_UsesInitialBudgetAndResolvesDuration(Integer configuredMinutes, int expectedMinutes) {
+        stubStandardVoucher(true, configuredMinutes);
         TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
         BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
                 rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock,
@@ -169,10 +176,10 @@ class BarCodeCreationServiceImplTest {
         verify(transactionServiceMock).generateTrxCodeAndSave(saved.capture(), anyString());
         Transaction transaction = saved.getValue();
         Assertions.assertEquals(1000L, transaction.getVoucherAmountCents());
-        Assertions.assertEquals(transaction.getTrxDate().plusMinutes(authorizationExpirationMinutes), transaction.getTrxEndDate());
+        Assertions.assertEquals(transaction.getTrxDate().plusMinutes(expectedMinutes), transaction.getTrxEndDate());
         Assertions.assertEquals(1000L, response.getVoucherAmountCents());
         Assertions.assertEquals(1000L, response.getResidualBudgetCents());
-        Assertions.assertEquals(authorizationExpirationMinutes * 60L, response.getTrxExpirationSeconds());
+        Assertions.assertEquals(expectedMinutes * 60L, response.getTrxExpirationSeconds());
     }
 
     @ParameterizedTest

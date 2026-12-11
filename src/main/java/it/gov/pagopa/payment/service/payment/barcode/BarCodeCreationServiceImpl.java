@@ -98,7 +98,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                 }
                 voucherAmountCents = requestedAmountCents;
             }
-            Integer configuredMinutes = useVoucherCreationV2 ? initiative.getAuthorizationExpirationMinutes() : null;
+            Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
             int expirationMinutes = configuredMinutes != null && configuredMinutes > 0
                     ? configuredMinutes : authorizationExpirationMinutes;
             Transaction transaction = generateAndSaveTransaction(
