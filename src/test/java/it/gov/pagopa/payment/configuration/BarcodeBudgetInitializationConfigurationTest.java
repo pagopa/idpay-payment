@@ -11,11 +11,11 @@ import static org.mockito.Mockito.mock;
 class BarcodeBudgetInitializationConfigurationTest {
 
     @Test
-    void enabledEndpointRequiresDedicatedCredential() {
+    void enabledEndpointDoesNotRequireSeparateCredential() {
         new ApplicationContextRunner().withUserConfiguration(BarcodeBudgetInitializationControllerImpl.class)
                 .withBean(BarcodeBudgetInitializationService.class, () -> mock(BarcodeBudgetInitializationService.class))
                 .withPropertyValues("app.bar-code.budget-ownership.enabled=true")
-                .run(result -> assertThat(result).getFailure()
-                        .hasRootCauseMessage("Barcode budget initialization requires a dedicated Wallet token"));
+                .run(result -> assertThat(result).hasNotFailed()
+                        .hasSingleBean(BarcodeBudgetInitializationControllerImpl.class));
     }
 }

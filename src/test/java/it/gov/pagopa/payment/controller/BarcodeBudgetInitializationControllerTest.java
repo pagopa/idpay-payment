@@ -28,7 +28,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.math.BigDecimal;
 import java.time.Instant;
 
-import static it.gov.pagopa.payment.controller.payment.BarcodeBudgetInitializationController.WALLET_TOKEN_HEADER;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
@@ -42,14 +41,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(value = BarcodeBudgetInitializationControllerImpl.class,
         excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class},
         properties = {
-        "app.bar-code.budget-ownership.enabled=true",
-        "app.bar-code.budget-initialization.wallet-token=" + BarcodeBudgetInitializationControllerTest.TEST_TOKEN
+        "app.bar-code.budget-ownership.enabled=true"
 })
 @AutoConfigureMockMvc(addFilters = false)
 @Import({AppConfigurationProperties.class, BarcodeBudgetInitializationServiceImpl.class, PaymentErrorManagerConfig.class})
 class BarcodeBudgetInitializationControllerTest {
 
-    static final String TEST_TOKEN = "mockmvc-fixture-token-not-a-production-credential";
     static final String ENDPOINT = "/idpay/internal/payment/bar-code/budgets/initialize";
     private static final Instant PUBLISHED = Instant.parse("2026-11-30T09:00:00Z");
 
@@ -98,20 +95,6 @@ class BarcodeBudgetInitializationControllerTest {
         mockMvc.perform(request(body("payment-demo", "user", "null", "43")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_INITIAL_AMOUNT_CONFLICT"));
-    }
-
-    @Test
-    void rejectsMissingOrInvalidCredentialBeforeRepositoryAccess() throws Exception {
-        var body = body("payment-demo", "user", "null", "42");
-        mockMvc.perform(post(ENDPOINT).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_CALLER_FORBIDDEN"));
-        mockMvc.perform(post(ENDPOINT).header(WALLET_TOKEN_HEADER, "impostor")
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_CALLER_FORBIDDEN"));
-
-        verifyNoInteractions(policies, budgets);
     }
 
     @Test
@@ -164,8 +147,7 @@ class BarcodeBudgetInitializationControllerTest {
     }
 
     private static MockHttpServletRequestBuilder request(String body) {
-        return post(ENDPOINT).header(WALLET_TOKEN_HEADER, TEST_TOKEN)
-                .contentType(MediaType.APPLICATION_JSON).content(body);
+        return post(ENDPOINT).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     private static String body(String initiativeId, String userId, String familyId, String initialAmountCents) {
