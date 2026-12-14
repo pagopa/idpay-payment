@@ -96,7 +96,6 @@ class StandardBarcodeAuthorizationPostgresTest {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BeneficiaryBudgetRepository budgets;
-    @Autowired private BarcodeSpendAllocationRepository allocationRepository;
     @Autowired private StandardBarcodeAuthorizationTransaction authorization;
     @Autowired private StandardBarcodeVoidTransaction barcodeVoid;
     @Autowired private EntityManager entityManager;
@@ -393,29 +392,16 @@ class StandardBarcodeAuthorizationPostgresTest {
     }
 
     @Test
-    void enabledMigrationRejectsUnmarkedAuthorizedStandardBarcode() {
-        var payment = insertPayment("unmarked", 80, 0);
-        authorization.authorize(payment, perBarcode());
-        jdbc.update("DELETE FROM " + SCHEMA + "barcode_spend_allocation WHERE transaction_id = ?", payment.id());
-
-        var policyService = new BarcodeBudgetPolicyService(mock(BarcodeRewardPolicyRepository.class), true);
-        var enabledVoid = new StandardBarcodeVoidTransaction(authorization, allocationRepository, budgets, policyService);
-        var error = assertThrows(ClientExceptionWithBody.class, () -> transaction().executeWithoutResult(
-                outer -> enabledVoid.voidPayment(payment.id(), payment.trxCode(), locked -> {})));
-        assertEquals("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", error.getCode());
-        assertEquals(new BeneficiaryBudget(KEY, 100, 80, 1, 1, 200), budget());
-        assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CREATED"), eventTypes(payment.id()));
-    }
-
-    @Test
-    void disabledMigrationLeavesUnmarkedLegacyAuthorizationWithCalculator() {
+    void unmarkedAuthorizedStandardBarcodeFailsClosedWithoutCalculatorFallback() {
         var payment = insertPayment("legacy-authorized", 80, 0);
         jdbc.update("UPDATE " + SCHEMA + "transaction SET status = 'AUTHORIZED' WHERE id = ?", payment.id());
         var calculator = mock(RewardCalculatorConnector.class);
 
-        cancel(cancelEndpoint(payment, calculator), payment);
+        var error = assertThrows(ClientExceptionWithBody.class,
+                () -> cancel(cancelEndpoint(payment, calculator), payment));
 
-        verify(calculator).cancelTransaction(argThat(trx -> payment.id().equals(trx.getId())));
+        assertEquals("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", error.getCode());
+        verifyNoInteractions(calculator);
         assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 0, 0), budget());
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(payment.id()));
     }
@@ -563,11 +549,6 @@ class StandardBarcodeAuthorizationPostgresTest {
     @Import({BeneficiaryBudgetRepositoryImpl.class, BarcodeSpendAllocationRepository.class,
             StandardBarcodeAuthorizationTransaction.class, StandardBarcodeVoidTransaction.class})
     static class Config {
-        @Bean
-        BarcodeBudgetPolicyService policyService() {
-            return new BarcodeBudgetPolicyService(mock(BarcodeRewardPolicyRepository.class), false);
-        }
-
         @Bean
         DataSource dataSource() {
             var ds = new PGSimpleDataSource();

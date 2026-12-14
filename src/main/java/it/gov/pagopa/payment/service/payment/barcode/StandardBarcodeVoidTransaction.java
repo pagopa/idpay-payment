@@ -29,7 +29,6 @@ public class StandardBarcodeVoidTransaction {
     private final StandardBarcodeAuthorizationTransaction payments;
     private final BarcodeSpendAllocationRepository allocations;
     private final BeneficiaryBudgetRepository budgets;
-    private final BarcodeBudgetPolicyService policyService;
 
     public static boolean isStandardBarcode(Transaction payment) {
         return TRX_CHANNEL_BARCODE.equals(payment.getChannel()) && Boolean.FALSE.equals(payment.getExtendedAuthorization());
@@ -48,11 +47,8 @@ public class StandardBarcodeVoidTransaction {
             case AUTHORIZED -> {
                 var allocation = allocations.findByTransactionId(id);
                 if (allocation.isEmpty()) {
-                    if (policyService.isEnabled()) {
-                        throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING",
-                                "Cannot determine the budget authority for this authorized standard barcode");
-                    }
-                    return payment;
+                    throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING",
+                            "Cannot determine the budget authority for this authorized standard barcode");
                 }
                 release(payment, allocation.orElseThrow());
             }
