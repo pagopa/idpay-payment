@@ -7,7 +7,6 @@ import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
-import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
@@ -17,7 +16,6 @@ import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.utils.CommonPaymentUtilities;
 import it.gov.pagopa.payment.utils.RewardConstants;
 import jakarta.persistence.EntityManager;
@@ -73,7 +71,9 @@ class StandardBarcodeAuthorizationTransaction {
                 .orElseThrow(StandardBarcodeBudgetService::missingBudget);
         OffsetDateTime now = OffsetDateTime.now(ROME);
         checkExpiry(payment, now);
-        Evaluation live = evaluate(policy, payment, enriched, budget);
+        // A preauthorization expectation is not a previously allocated reward.
+        Evaluation live = StandardBarcodeBudgetService.evaluateSpend(policy, payment, enriched.getAmountCents(),
+                enriched.getProductType(), budget, null);
 
         boolean sameVersion = false;
         if (expected != null) {
@@ -146,15 +146,8 @@ class StandardBarcodeAuthorizationTransaction {
                 && (payment.getStatus() == SyncTrxStatus.CREATED || payment.getStatus() == SyncTrxStatus.IDENTIFIED);
     }
 
-    private static Evaluation evaluate(BarcodeRewardPolicy policy, Transaction payment, Transaction enriched,
-                                       BeneficiaryBudget budget) {
-        Long cap = payment.getVoucherAmountCents();
-        if (cap == null || cap <= 0) {
-            throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The stored voucher amount must be positive");
-        }
-        // A preauthorization expectation is not a previously allocated reward.
-        return BarcodeRewardEvaluator.evaluate(policy, enriched.getAmountCents(), enriched.getProductType(),
-                StandardBarcodeBudgetService.toEvaluatorBudget(budget), new Voucher(cap), null);
+    boolean hasAllocation(String id) {
+        return allocations.findByTransactionId(id).isPresent();
     }
 
     private BeneficiaryBudget allocate(Transaction payment, BeneficiaryBudget budget,

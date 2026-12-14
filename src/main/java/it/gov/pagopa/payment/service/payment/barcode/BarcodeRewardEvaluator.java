@@ -61,10 +61,19 @@ public final class BarcodeRewardEvaluator {
      */
     public static Evaluation evaluate(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
                                       Budget budget, Voucher voucher, Long previousRewardCents) {
+        Objects.requireNonNull(voucher, "voucher is required");
+        return evaluateSpend(policy, eligibleAmountCents, productType, budget, voucher.capCents(), previousRewardCents);
+    }
+
+    static Evaluation evaluateWithoutStoredCap(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
+                                               Budget budget, Long previousRewardCents) {
+        return evaluateSpend(policy, eligibleAmountCents, productType, budget, null, previousRewardCents);
+    }
+
+    private static Evaluation evaluateSpend(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
+                                            Budget budget, Long storedCapCents, Long previousRewardCents) {
         Objects.requireNonNull(policy, "policy is required");
         Objects.requireNonNull(budget, "budget is required");
-        Objects.requireNonNull(voucher, "voucher is required");
-
         long available = budget.availableCents();
         if (eligibleAmountCents <= 0) {
             return new Evaluation(Outcome.INVALID_AMOUNT, 0, available, 0);
@@ -89,11 +98,11 @@ public final class BarcodeRewardEvaluator {
                 return new Evaluation(Outcome.TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, available, 0);
             }
         }
-        return applyConfiguredCaps(voucher.capCents(), Math.min(calculatedRewardCents, available), available, productCap,
+        return applyConfiguredCaps(storedCapCents, Math.min(calculatedRewardCents, available), available, productCap,
                 previousRewardCents);
     }
 
-    private static Evaluation applyConfiguredCaps(long voucherCapCents, long reward, long available, Long productCap,
+    private static Evaluation applyConfiguredCaps(Long voucherCapCents, long reward, long available, Long productCap,
                                                   Long previousRewardCents) {
         long cappedReward = applyCap(reward, productCap, previousRewardCents);
         cappedReward = applyCap(cappedReward, voucherCapCents, previousRewardCents);

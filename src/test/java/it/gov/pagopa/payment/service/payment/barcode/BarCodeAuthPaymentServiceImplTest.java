@@ -56,6 +56,7 @@ class BarCodeAuthPaymentServiceImplTest {
     @Mock private DecryptRestConnector decryptRestConnector;
     @Mock private TransactionRepository transactionRepository;
     @Mock private StandardBarcodeBudgetService standardBudgetService;
+    @Mock private StandardBarcodeAuthorizationTransaction standardAuthorization;
 
     private BarCodeAuthPaymentServiceImpl barCodeAuthPaymentService;
 
@@ -73,7 +74,7 @@ class BarCodeAuthPaymentServiceImplTest {
                 decryptRestConnector,
                 validationResolver,
                 standardBudgetService,
-                null,
+                standardAuthorization,
                 auditUtilitiesMock);
     }
 
