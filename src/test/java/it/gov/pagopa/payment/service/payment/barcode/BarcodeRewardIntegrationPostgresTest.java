@@ -66,7 +66,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -360,22 +359,24 @@ class BarcodeRewardIntegrationPostgresTest {
     }
 
     @Test
-    void competingExtendedAndStandardAuthorizationsCannotOverdrawOneBudget() throws Exception {
+    void caplessExtendedAuthorizationUsesRemainingBudgetAfterWaitingForStandardSpend() throws Exception {
         var scenario = PolicyCase.INDIVIDUAL_CAP;
         publish(scenario);
         initializeBudget(scenario).andExpect(status().isNoContent());
-        var extended = issueExtended(owned, scenario, scenario.user(), INITIAL_AMOUNT_CENTS);
+        var extended = issueExtended(owned, scenario, scenario.user(), null);
         var standard = issue(owned, scenario);
+        assertEquals(100L, owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L).getRewardCents());
+        assertBudget(scenario, 0, 0, 0, 0);
+        assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
         var backend = new CompletableFuture<Integer>();
         var tx = new TransactionTemplate(transactionManager);
         try (var executor = Executors.newSingleThreadExecutor()) {
             var waiting = tx.execute(ignored -> {
-                assertEquals(100L, authorize(owned, scenario, extended).getRewardCents());
+                assertEquals(70L, authorize(owned, scenario, standard).getRewardCents());
                 var contender = executor.submit(() -> tx.execute(other -> {
                     jdbc.execute("SET LOCAL lock_timeout = '15s'");
                     backend.complete(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                    return assertThrows(BudgetExhaustedException.class,
-                            () -> authorize(owned, scenario, standard));
+                    return authorize(owned, scenario, extended);
                 }));
                 assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
                     int pid = backend.get(5, TimeUnit.SECONDS);
@@ -386,12 +387,16 @@ class BarcodeRewardIntegrationPostgresTest {
                 });
                 return contender;
             });
-            waiting.get(5, TimeUnit.SECONDS);
+            assertEquals(30L, waiting.get(5, TimeUnit.SECONDS).getRewardCents());
         }
-        assertBudget(scenario, 100, 1, 1, 200);
-        assertEquals(new Allocation(scenario.key(), 100, 1, 200), allocation(extended).orElseThrow());
-        assertTrue(allocation(standard).isEmpty());
-        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_REJECTED"), eventTypes(standard));
+        assertBudget(scenario, 100, 2, 2, 400);
+        assertEquals(new Allocation(scenario.key(), 30, 1, 200), allocation(extended).orElseThrow());
+        assertNull(payments.findById(extended.getId()).orElseThrow().getVoucherAmountCents());
+        cancel(owned, scenario, extended);
+        assertNull(activeBarcode(scenario, extended).getVoucherAmountCents());
+        assertBudget(scenario, 70, 1, 3, 200);
+        assertEquals(30L, owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L).getRewardCents());
+        assertBudget(scenario, 70, 1, 3, 200);
         verifyNoInteractions(calculator, scheduler, notifier);
     }
 
@@ -427,14 +432,12 @@ class BarcodeRewardIntegrationPostgresTest {
         verifyNoInteractions(calculator, scheduler, notifier);
     }
 
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(longs = 0L)
-    void extendedIssuanceKeepsHistoricalCapsButEnabledSpendRequiresPositiveCap(Long cap) throws Exception {
+    @Test
+    void explicitlyZeroExtendedCapDoesNotAuthorizeOrWrite() throws Exception {
         var scenario = PolicyCase.INDIVIDUAL_CAP;
         publish(scenario);
-        var extended = issueExtended(owned, scenario, scenario.user(), cap);
-        assertEquals(cap, extended.getVoucherAmountCents());
+        var extended = issueExtended(owned, scenario, scenario.user(), 0L);
+        assertEquals(0L, extended.getVoucherAmountCents());
         initializeBudget(scenario).andExpect(status().isNoContent());
         assertEquals(AMOUNT_NOT_VALID, assertThrows(TransactionInvalidException.class,
                 () -> owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L)).getCode());
@@ -442,7 +445,28 @@ class BarcodeRewardIntegrationPostgresTest {
                 () -> authorize(owned, scenario, extended)).getCode());
         assertBudget(scenario, 0, 0, 0, 0);
         assertTrue(allocation(extended).isEmpty());
+        assertEquals(0L, payments.findById(extended.getId()).orElseThrow().getVoucherAmountCents());
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
+        verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    @Test
+    void caplessExtendedSpendOnExhaustedBudgetDoesNotAllocate() throws Exception {
+        var scenario = PolicyCase.HOUSEHOLD_FLAT;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var extended = issueExtended(owned, scenario, scenario.user(), null);
+        assertEquals(100L, authorize(owned, scenario, issue(owned, scenario)).getRewardCents());
+
+        var preview = owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L);
+        assertEquals(SyncTrxStatus.REJECTED, preview.getStatus());
+        assertEquals(0L, preview.getRewardCents());
+        assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
+        assertThrows(BudgetExhaustedException.class, () -> authorize(owned, scenario, extended));
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_REJECTED"), eventTypes(extended));
+        assertBudget(scenario, 100, 1, 1, 200);
+        assertTrue(allocation(extended).isEmpty());
+        assertNull(payments.findById(extended.getId()).orElseThrow().getVoucherAmountCents());
         verifyNoInteractions(calculator, scheduler, notifier);
     }
 

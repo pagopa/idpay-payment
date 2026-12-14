@@ -17,7 +17,6 @@ import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredExcept
 import it.gov.pagopa.payment.exception.custom.TransactionRejectedException;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.Identity;
 import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.RewardExpectation;
 import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.Preparation;
@@ -131,14 +130,8 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         var policy = standardBudgetService.requirePolicy(transaction.getInitiativeId());
         var key = standardBudgetService.resolveEligibleKey(policy, transaction.getUserId());
         commonAuthService.checkNotAllowPreviewOperation(transaction);
-        var budget = StandardBarcodeBudgetService.toEvaluatorBudget(standardBudgetService.readBudget(key));
-        Long cap = transaction.getVoucherAmountCents();
-        if (cap == null || cap <= 0) {
-            throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID,
-                    "The stored voucher amount must be positive");
-        }
-        var evaluation = BarcodeRewardEvaluator.evaluate(policy, amountCents, productType, budget,
-                new Voucher(cap), transaction.getRewardCents());
+        var evaluation = StandardBarcodeBudgetService.evaluateSpend(policy, transaction, amountCents, productType,
+                standardBudgetService.readBudget(key), transaction.getRewardCents());
         return AuthPaymentDTO.builder()
                 .trxCode(transaction.getTrxCode())
                 .trxDate(transaction.getTrxDate())

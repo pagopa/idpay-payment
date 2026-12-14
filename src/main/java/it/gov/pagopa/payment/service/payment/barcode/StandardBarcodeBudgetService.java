@@ -2,11 +2,16 @@ package it.gov.pagopa.payment.service.payment.barcode;
 
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
+import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
+import it.gov.pagopa.payment.entity.Transaction;
+import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -58,6 +63,19 @@ class StandardBarcodeBudgetService {
 
     static Budget toEvaluatorBudget(BeneficiaryBudget budget) {
         return new Budget(budget.initialAmountCents(), budget.allocatedSpendCents(), budget.transactionCount());
+    }
+
+    static Evaluation evaluateSpend(BarcodeRewardPolicy policy, Transaction payment, long amountCents, String productType,
+                                    BeneficiaryBudget budget, Long previousReward) {
+        var snapshot = toEvaluatorBudget(budget);
+        Long cap = payment.getVoucherAmountCents();
+        if (cap == null && Boolean.TRUE.equals(payment.getExtendedAuthorization())) {
+            return BarcodeRewardEvaluator.evaluateWithoutStoredCap(policy, amountCents, productType, snapshot, previousReward);
+        }
+        if (cap == null || cap <= 0) {
+            throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The stored voucher amount must be positive");
+        }
+        return BarcodeRewardEvaluator.evaluate(policy, amountCents, productType, snapshot, new Voucher(cap), previousReward);
     }
 
     record EligibleBeneficiary(BeneficiaryBudgetKey key, String familyId) {
