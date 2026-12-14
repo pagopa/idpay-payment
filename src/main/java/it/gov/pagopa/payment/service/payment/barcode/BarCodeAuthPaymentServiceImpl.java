@@ -1,6 +1,5 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
-import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
 import it.gov.pagopa.payment.connector.decrypt.DecryptRestConnector;
 import it.gov.pagopa.payment.connector.rest.merchant.MerchantConnector;
 import it.gov.pagopa.payment.connector.rest.merchant.dto.PointOfSaleDTO;
@@ -15,9 +14,7 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.repository.TransactionRepository;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.LegacyVoucher;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.PerBarcodeVoucher;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredService;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesOperation;
@@ -122,22 +119,17 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     }
 
     private AuthPaymentDTO previewWithPaymentBudget(Transaction transaction, long amountCents, String productType) {
-        var owned = standardBudgetService.requirePolicy(transaction.getInitiativeId());
-        var key = standardBudgetService.resolveEligibleKey(owned, transaction.getUserId());
+        var policy = standardBudgetService.requirePolicy(transaction.getInitiativeId());
+        var key = standardBudgetService.resolveEligibleKey(policy, transaction.getUserId());
         commonAuthService.checkNotAllowPreviewOperation(transaction);
         var budget = StandardBarcodeBudgetService.toEvaluatorBudget(standardBudgetService.readBudget(key));
         Long cap = transaction.getVoucherAmountCents();
-        Voucher voucher;
-        if (owned.voucherMode() == VoucherMode.PER_BARCODE) {
-            if (cap == null || cap <= 0) {
-                throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID,
-                        "The stored voucher amount must be positive");
-            }
-            voucher = new PerBarcodeVoucher(cap);
-        } else {
-            voucher = new LegacyVoucher(cap, transaction.getRewardCents());
+        if (cap == null || cap <= 0) {
+            throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID,
+                    "The stored voucher amount must be positive");
         }
-        var evaluation = BarcodeRewardEvaluator.evaluate(owned.policy(), amountCents, productType, budget, voucher);
+        var evaluation = BarcodeRewardEvaluator.evaluate(policy, amountCents, productType, budget,
+                new Voucher(cap), transaction.getRewardCents());
         return AuthPaymentDTO.builder()
                 .trxCode(transaction.getTrxCode())
                 .trxDate(transaction.getTrxDate())

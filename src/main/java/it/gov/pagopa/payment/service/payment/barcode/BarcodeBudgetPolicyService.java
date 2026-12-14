@@ -3,7 +3,6 @@ package it.gov.pagopa.payment.service.payment.barcode;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.Owner;
-import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +20,7 @@ public class BarcodeBudgetPolicyService {
         return ownership.enabled();
     }
 
-    OwnedPolicy requirePaymentPolicy(String initiativeId) {
+    BarcodeRewardPolicy requirePaymentPolicy(String initiativeId) {
         var initiative = ownership.initiatives().get(initiativeId);
         if (initiative == null) {
             throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_OWNER_UNKNOWN",
@@ -40,14 +39,11 @@ public class BarcodeBudgetPolicyService {
         if (!policy.snapshotId().equals(new BarcodeRewardPolicy.SnapshotId(initiativeId, initiative.policyUpdateDate()))) {
             throw policyUnavailable(null);
         }
-        return new OwnedPolicy(policy, initiative.voucherMode());
+        return policy;
     }
 
     static ClientExceptionWithBody policyUnavailable(Throwable cause) {
         return new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE",
                 "Published barcode reward policy is not available at the configured revision", cause);
-    }
-
-    record OwnedPolicy(BarcodeRewardPolicy policy, VoucherMode voucherMode) {
     }
 }

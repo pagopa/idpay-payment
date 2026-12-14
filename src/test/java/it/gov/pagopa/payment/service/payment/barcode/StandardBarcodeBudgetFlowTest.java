@@ -79,13 +79,13 @@ class StandardBarcodeBudgetFlowTest {
     @Mock private AuditUtilities audit;
 
     @ParameterizedTest
-    @CsvSource(value = {"false, null, 500, 500, 5", "false, 500, 500, 500, 15",
-            "false, 200, 200, 500, 15", "true, 501, 500, 500, 5"}, nullValues = "null")
-    void issuesIndependentVouchersUsingPaymentFunds(boolean v1, Long selected, long cap, long balance, int minutes) {
+    @CsvSource(value = {"PER_BARCODE, false, null, 500, 5", "PER_BARCODE, false, 500, 500, 15",
+            "LEGACY, false, 200, 200, 15", "LEGACY, true, 501, 500, 5"}, nullValues = "null")
+    void issuesUnifiedVoucherUsingPaymentFunds(VoucherMode manifestMode, boolean v1, Long selected, long cap, int minutes) {
         stubIssuanceRule();
         stubPublication(REVISION, null);
         stubBudget(500);
-        var service = creation(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)));
+        var service = creation(Map.of(ID, paymentOwned(manifestMode)));
 
         var request = new TransactionBarCodeCreationRequest(ID, selected);
         TransactionBarCodeResponse response = v1 ? service.createLegacyTransaction(request, TRX_CHANNEL_BARCODE, USER)
@@ -96,7 +96,7 @@ class StandardBarcodeBudgetFlowTest {
         assertEquals(cap, saved.getValue().getVoucherAmountCents());
         assertEquals(false, saved.getValue().getExtendedAuthorization());
         assertEquals(cap, response.getVoucherAmountCents());
-        assertEquals(balance, response.getResidualBudgetCents());
+        assertEquals(500L, response.getResidualBudgetCents());
         assertEquals(minutes * 60L, response.getTrxExpirationSeconds());
         verify(budgets).findByKey(KEY);
         verifyNoMoreInteractions(budgets);
@@ -104,14 +104,17 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
-    void legacyModeV1KeepsTheGrantAsTheVoucherAndResponseBudget() {
-        stubIssuanceRule();
+    void selectedCapDoesNotRequireDynamicVoucherConfigurationOrChangeDefaultExpiry() {
+        var rule = issuanceRule();
+        rule.getInitiativeConfig().setDynamicVoucherEnabled(false);
+        when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.of(rule));
         stubPublication(REVISION, null);
         stubBudget(500);
-        var service = creation(Map.of(ID, paymentOwned(VoucherMode.LEGACY)));
-        var response = service.createLegacyTransaction(new TransactionBarCodeCreationRequest(ID, 1L), TRX_CHANNEL_BARCODE, USER);
-        assertEquals(1_000L, response.getVoucherAmountCents());
-        assertEquals(1_000L, response.getResidualBudgetCents());
+        var response = creation(Map.of(ID, paymentOwned(VoucherMode.LEGACY)))
+                .createTransaction(new TransactionBarCodeCreationRequest(ID, 200L), TRX_CHANNEL_BARCODE, USER);
+        assertEquals(200L, response.getVoucherAmountCents());
+        assertEquals(500L, response.getResidualBudgetCents());
+        assertEquals(300L, response.getTrxExpirationSeconds());
     }
 
     @ParameterizedTest
@@ -162,17 +165,36 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
-    void legacyPreviewUsesTheValidatedProductAndPreviousReward() {
+    void unifiedPreviewUsesTheValidatedProductAndPreviousReward() {
         var trx = stubTransaction(false);
         trx.setRewardCents(30L);
         stubPublication(REVISION, Map.of("DIGITAL", 100L));
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var result = preview(Map.of(ID, paymentOwned(VoucherMode.LEGACY)))
+        var result = preview(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)))
                 .previewPayment(ID, CODE, Map.of("productType", "DIGITAL"), 1_000L);
         assertEquals(70L, result.getRewardCents());
         assertEquals(Map.of("productType", "DIGITAL"), result.getAdditionalProperties());
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
+    void unifiedPreviewAppliesThePublishedCountLimitWithoutWritingTheBudget() {
+        stubTransaction(false);
+        when(policies.getPublishedPolicy(ID)).thenReturn(new BarcodeRewardPolicy(
+                new BarcodeRewardPolicy.SnapshotId(ID, REVISION), NF, BigDecimal.valueOf(70), null,
+                new BarcodeRewardPolicy.CountRange(null, false, 1L, true)));
+        stubBudget(500);
+        when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
+
+        var result = preview(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)))
+                .previewPayment(ID, CODE, Map.of(), 1_000L);
+
+        assertEquals(SyncTrxStatus.REJECTED, result.getStatus());
+        assertEquals(0L, result.getRewardCents());
+        verify(budgets).findByKey(KEY);
+        verifyNoMoreInteractions(budgets);
         verifyNoInteractions(calculator);
     }
 

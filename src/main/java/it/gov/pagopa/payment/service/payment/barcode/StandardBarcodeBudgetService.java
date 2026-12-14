@@ -1,11 +1,10 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
-import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
+import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetPolicyService.OwnedPolicy;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
 import lombok.RequiredArgsConstructor;
@@ -26,21 +25,15 @@ class StandardBarcodeBudgetService {
         return Boolean.FALSE.equals(extendedAuthorization) && TRX_CHANNEL_BARCODE.equals(channel) && policies.isEnabled();
     }
 
-    OwnedPolicy requirePolicy(String initiativeId) {
-        OwnedPolicy owned = policies.requirePaymentPolicy(initiativeId);
-        if (owned.voucherMode() == VoucherMode.PER_BARCODE
-                && (owned.policy().productCapsCents() != null || owned.policy().countRange() != null)) {
-            throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE",
-                    "Published barcode reward policy does not support the configured voucher mode");
-        }
-        return owned;
+    BarcodeRewardPolicy requirePolicy(String initiativeId) {
+        return policies.requirePaymentPolicy(initiativeId);
     }
 
-    BeneficiaryBudgetKey resolveEligibleKey(OwnedPolicy owned, String userId) {
-        String initiativeId = owned.policy().snapshotId().initiativeId();
+    BeneficiaryBudgetKey resolveEligibleKey(BarcodeRewardPolicy policy, String userId) {
+        String initiativeId = policy.snapshotId().initiativeId();
         var wallet = commonAuth.checkWalletStatusAndReturn(initiativeId, userId);
         try {
-            return BeneficiaryBudgetKey.resolve(initiativeId, owned.policy().beneficiaryType(), userId, wallet.getFamilyId());
+            return BeneficiaryBudgetKey.resolve(initiativeId, policy.beneficiaryType(), userId, wallet.getFamilyId());
         } catch (IllegalArgumentException e) {
             throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE",
                     "Cannot resolve beneficiary identity for the initiative budget", e);
