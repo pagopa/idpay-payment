@@ -45,7 +45,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.bar-code.budget-ownership.enabled=true",
         "app.bar-code.budget-ownership.initiatives.payment-demo.owner=PAYMENT",
         "app.bar-code.budget-ownership.initiatives.payment-demo.policy-update-date=2026-11-30T09:00:00Z",
-        "app.bar-code.budget-ownership.initiatives.payment-demo.voucher-mode=PER_BARCODE",
         "app.bar-code.budget-ownership.initiatives.calculator-demo.owner=CALCULATOR",
         "app.bar-code.budget-initialization.wallet-token=" + BarcodeBudgetInitializationControllerTest.TEST_TOKEN
 })

@@ -91,12 +91,11 @@ app:
         "[payment-example]":
           owner: PAYMENT
           policy-update-date: "2026-11-30T09:00:00Z"
-          voucher-mode: PER_BARCODE
         "[calculator-example]":
           owner: CALCULATOR
 ```
 
-Enabled manifests require explicit classifications. `PAYMENT` requires the exact published Mongo `updateDate` (UTC ISO-8601 timestamp) and a manifest `voucher-mode` of `LEGACY` or `PER_BARCODE`. Initialization does not use that mode to calculate a voucher or select an evaluator. `CALCULATOR` takes neither field. Payment matches the snapshot `(initiativeId, updateDate)` and takes beneficiary type from that policy before it starts the repository write. Keep the shared manifest in version control and align both services from the same release source; manage caller credentials separately.
+Enabled manifests require explicit classifications. `PAYMENT` requires the exact published Mongo `updateDate` (UTC ISO-8601 timestamp); `CALCULATOR` does not take a policy update date. Payment matches the snapshot `(initiativeId, updateDate)` and takes beneficiary type from that policy before it starts the repository write. Keep the shared manifest in version control and align both services from the same release source; manage caller credentials separately.
 
 The controller is absent when disabled. The internal-only operation is `POST /idpay/internal/payment/bar-code/budgets/initialize`, with `Content-Type: application/json` and `X-Wallet-Budget-Token`. The JSON fields are `initiativeId` and `userId` (nonblank), `familyId` (required and nonblank for households, ignored for individuals), and `beneficiaryBudgetCents` (a JSON integer from zero through signed 64-bit max). The first grant and an identical replay return `204` with no body; a replay does not reset allocation, count or version. Members of one household resolve to the same budget. Payment never derives the grant from a rule cap or a wallet balance.
 

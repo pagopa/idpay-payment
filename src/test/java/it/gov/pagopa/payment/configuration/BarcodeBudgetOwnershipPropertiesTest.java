@@ -22,10 +22,10 @@ class BarcodeBudgetOwnershipPropertiesTest {
     }
 
     @Test
-    void rejectsPaymentOwnershipWithoutPublishedRevisionAndVoucherMode() {
+    void rejectsPaymentOwnershipWithoutPublishedRevision() {
         context.withPropertyValues(OWNERSHIP + "enabled=true", OWNERSHIP + "initiatives.example.owner=PAYMENT")
                 .run(result -> assertThat(result).getFailure()
-                        .hasRootCauseMessage("Payment ownership requires a published policy update date and voucher mode"));
+                        .hasRootCauseMessage("Payment ownership requires a published policy update date"));
     }
 
     @Test
@@ -34,8 +34,7 @@ class BarcodeBudgetOwnershipPropertiesTest {
                 .withBean(BarcodeBudgetInitializationService.class, () -> mock(BarcodeBudgetInitializationService.class))
                 .withPropertyValues(OWNERSHIP + "enabled=true",
                         OWNERSHIP + "initiatives.example.owner=PAYMENT",
-                        OWNERSHIP + "initiatives.example.policy-update-date=2026-11-30T09:00:00Z",
-                        OWNERSHIP + "initiatives.example.voucher-mode=LEGACY")
+                        OWNERSHIP + "initiatives.example.policy-update-date=2026-11-30T09:00:00Z")
                 .run(result -> assertThat(result).getFailure()
                         .hasRootCauseMessage("Barcode budget initialization requires a dedicated Wallet token"));
     }
