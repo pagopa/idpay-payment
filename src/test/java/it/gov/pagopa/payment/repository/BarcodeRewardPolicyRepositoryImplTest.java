@@ -85,6 +85,21 @@ class BarcodeRewardPolicyRepositoryImplTest {
         assertNull(policy.countRange());
     }
 
+    @Test
+    void rejectsMissingOrBlankInitiativeIdBeforeReadingMongo() {
+        assertThrows(IllegalArgumentException.class, () -> policies.getPublishedPolicy(null));
+        assertThrows(IllegalArgumentException.class, () -> policies.getPublishedPolicy(" "));
+    }
+
+    @Test
+    void treatsTrxRuleWithoutCountAsHavingNoCountRange() {
+        Document rule = published();
+        config(rule).put("trxRule", new Document("rewardLimits", List.of()));
+        store(rule);
+
+        assertNull(policies.getPublishedPolicy(INITIATIVE_ID).countRange());
+    }
+
     @ParameterizedTest
     @MethodSource("unsupportedPolicyShapes")
     void rejectsUnsupportedDocumentsInsteadOfFallingBack(Consumer<Document> change) {
@@ -98,6 +113,8 @@ class BarcodeRewardPolicyRepositoryImplTest {
     private static Stream<Consumer<Document>> unsupportedPolicyShapes() {
         return Stream.of(
                 rule -> rule.remove("updateDate"),
+                rule -> config(rule).put("initiativeId", "different-initiative"),
+                rule -> config(rule).put("initiativeRewardType", "CASHBACK"),
                 rule -> config(rule).remove("rewardRule"),
                 rule -> reward(rule).put("rewardValueType", "ABSOLUTE"),
                 rule -> reward(rule).put("_class", "it.gov.pagopa.reward.dto.rule.reward.RewardGroupsDTO"),
@@ -114,6 +131,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
                 rule -> config(rule).put("trxRule", new Document("threshold", new Document())),
                 rule -> config(rule).put("trxRule", new Document("daysOfWeek", new Document())),
                 rule -> config(rule).put("trxRule", new Document("rewardLimits", List.of(new Document("frequency", "WEEKLY")))),
+                rule -> config(rule).put("trxRule", new Document("rewardLimits", "not-a-list")),
                 rule -> config(rule).put("trxRule", new Document("trxCount",
                         new Document("from", 2L).append("fromIncluded", true).append("to", 2L).append("toIncluded", false))));
     }
