@@ -62,7 +62,7 @@ class BarCodeCreationServiceImplTest {
     @Mock
     private TransactionService transactionServiceMock;
     @Mock
-    private StandardBarcodeBudgetService standardBudgetService;
+    private BarcodeBudgetService barcodeBudgetService;
 
     private static final String INITIATIVE_NAME = "INITIATIVE_NAME";
 
@@ -80,7 +80,7 @@ class BarCodeCreationServiceImplTest {
                         transactionMapper,
                         walletConnector,
                         transactionServiceMock,
-                        standardBudgetService,
+                        barcodeBudgetService,
                         authorizationExpirationMinutes,
                         extendedAuthorizationExpirationMinutes);
     }
@@ -93,7 +93,7 @@ class BarCodeCreationServiceImplTest {
         stubStandardVoucher(enabled, configuredMinutes);
         TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
         BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
-                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, standardBudgetService,
+                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, barcodeBudgetService,
                 authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
 
         TransactionBarCodeResponse result = service.createTransaction(
@@ -126,7 +126,7 @@ class BarCodeCreationServiceImplTest {
         stubStandardVoucher(true, 15);
         TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
         BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
-                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, standardBudgetService,
+                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, barcodeBudgetService,
                 authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
 
         TransactionBarCodeResponse response = service.createLegacyTransaction(

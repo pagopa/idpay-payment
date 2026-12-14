@@ -275,8 +275,8 @@ class StandardBarcodeBudgetFlowTest {
         return new CommonAuthServiceImpl(transactions, calculator, audit, wallet, null, null) {};
     }
 
-    private StandardBarcodeBudgetService inputs(CommonAuthServiceImpl commonAuth) {
-        return new StandardBarcodeBudgetService(new BarcodeBudgetPolicyService(policies), budgets, commonAuth);
+    private BarcodeBudgetService inputs(CommonAuthServiceImpl commonAuth) {
+        return new BarcodeBudgetService(new BarcodeBudgetPolicyService(policies), budgets, commonAuth);
     }
 
     private BarCodeCreationServiceImpl creation() {

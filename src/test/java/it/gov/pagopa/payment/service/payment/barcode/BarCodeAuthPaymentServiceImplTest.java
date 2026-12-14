@@ -60,7 +60,7 @@ class BarCodeAuthPaymentServiceImplTest {
     @Mock private CommonAuthServiceImpl commonAuthServiceMock;
     @Mock private DecryptRestConnector decryptRestConnector;
     @Mock private TransactionRepository transactionRepository;
-    @Mock private StandardBarcodeBudgetService standardBudgetService;
+    @Mock private BarcodeBudgetService barcodeBudgetService;
 
     private BarCodeAuthPaymentServiceImpl barCodeAuthPaymentService;
 
@@ -77,7 +77,7 @@ class BarCodeAuthPaymentServiceImplTest {
                 commonAuthServiceMock,
                 decryptRestConnector,
                 validationResolver,
-                standardBudgetService,
+                barcodeBudgetService,
                 auditUtilitiesMock);
     }
 
@@ -204,7 +204,7 @@ class BarCodeAuthPaymentServiceImplTest {
                 () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 90000L));
 
         assertEquals(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED, ex.getCode());
-        verifyNoInteractions(standardBudgetService);
+        verifyNoInteractions(barcodeBudgetService);
         verify(commonAuthServiceMock, never()).previewPayment(any(), any());
     }
 
@@ -239,8 +239,8 @@ class BarCodeAuthPaymentServiceImplTest {
         var policy = new BarcodeRewardPolicy(
                 new BarcodeRewardPolicy.SnapshotId(initiativeId, Instant.parse("2026-11-30T09:00:00Z")),
                 BeneficiaryBudgetKey.BeneficiaryType.PF, BigDecimal.TEN, null, null);
-        when(standardBudgetService.requirePolicy(initiativeId)).thenReturn(policy);
-        when(standardBudgetService.resolveEligibleKey(policy, USER_ID)).thenReturn(key);
-        when(standardBudgetService.readBudget(key)).thenReturn(new BeneficiaryBudget(key, 1_000_000L, 0L, 0L, 0L));
+        when(barcodeBudgetService.requirePolicy(initiativeId)).thenReturn(policy);
+        when(barcodeBudgetService.resolveEligibleKey(policy, USER_ID)).thenReturn(key);
+        when(barcodeBudgetService.readBudget(key)).thenReturn(new BeneficiaryBudget(key, 1_000_000L, 0L, 0L, 0L));
     }
 }

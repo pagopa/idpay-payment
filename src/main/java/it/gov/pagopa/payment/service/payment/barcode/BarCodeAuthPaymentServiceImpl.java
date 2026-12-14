@@ -44,7 +44,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     private final CommonAuthServiceImpl commonAuthService;
     private final DecryptRestConnector decryptRestConnector;
     private final BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver;
-    private final StandardBarcodeBudgetService standardBudgetService;
+    private final BarcodeBudgetService barcodeBudgetService;
     protected final AuditUtilities auditUtilities;
 
     public BarCodeAuthPaymentServiceImpl(BarCodeAuthorizationExpiredService barCodeAuthorizationExpiredService,
@@ -53,7 +53,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                                          CommonAuthServiceImpl commonAuthService,
                                          DecryptRestConnector decryptRestConnector,
                                          BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver,
-                                         StandardBarcodeBudgetService standardBudgetService,
+                                         BarcodeBudgetService barcodeBudgetService,
                                          AuditUtilities auditUtilities) {
         this.barCodeAuthorizationExpiredService = barCodeAuthorizationExpiredService;
         this.merchantConnector = merchantConnector;
@@ -61,7 +61,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         this.commonAuthService = commonAuthService;
         this.decryptRestConnector = decryptRestConnector;
         this.additionalPropertiesValidationResolver = additionalPropertiesValidationResolver;
-        this.standardBudgetService = standardBudgetService;
+        this.barcodeBudgetService = barcodeBudgetService;
         this.auditUtilities = auditUtilities;
     }
 
@@ -109,9 +109,9 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
 
     private AuthPaymentDTO previewWithPaymentBudget(Transaction transaction, long amountCents, String productType) {
         commonAuthService.checkNotAllowPreviewOperation(transaction);
-        var policy = standardBudgetService.requirePolicy(transaction.getInitiativeId());
-        var key = standardBudgetService.resolveEligibleKey(policy, transaction.getUserId());
-        var budget = StandardBarcodeBudgetService.toEvaluatorBudget(standardBudgetService.readBudget(key));
+        var policy = barcodeBudgetService.requirePolicy(transaction.getInitiativeId());
+        var key = barcodeBudgetService.resolveEligibleKey(policy, transaction.getUserId());
+        var budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
         Long cap = transaction.getVoucherAmountCents();
         if (cap == null || cap <= 0) {
             throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID,

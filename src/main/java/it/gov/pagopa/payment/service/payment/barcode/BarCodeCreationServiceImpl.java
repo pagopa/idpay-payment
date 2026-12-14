@@ -47,7 +47,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private final WalletConnector walletConnector;
     private final AuditUtilities auditUtilities;
     private final TransactionService transactionService;
-    private final StandardBarcodeBudgetService standardBudgetService;
+    private final BarcodeBudgetService barcodeBudgetService;
 
     private final int authorizationExpirationMinutes;
     private final int extendedAuthorizationExpirationMinutes;
@@ -58,7 +58,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                                          TransactionMapper transactionMapper,
                                          WalletConnector walletConnector,
                                          TransactionService transactionService,
-                                         StandardBarcodeBudgetService standardBudgetService,
+                                         BarcodeBudgetService barcodeBudgetService,
                                          @Value("${app.bar-code.expirations.authorization-minutes}") int authorizationExpirationMinutes,
                                          @Value("${app.bar-code.expirations.extended-authorization-minutes}") int extendedAuthorizationExpirationMinutes
     ) {
@@ -67,7 +67,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         this.rewardRuleRepository = rewardRuleRepository;
         this.auditUtilities = auditUtilities;
         this.transactionService = transactionService;
-        this.standardBudgetService = standardBudgetService;
+        this.barcodeBudgetService = barcodeBudgetService;
         this.authorizationExpirationMinutes = authorizationExpirationMinutes;
         this.extendedAuthorizationExpirationMinutes = extendedAuthorizationExpirationMinutes;
     }
@@ -89,8 +89,8 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
         try {
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
-            BarcodeRewardPolicy policy = standardBudgetService.appliesTo(channel)
-                    ? standardBudgetService.requirePolicy(initiativeId) : null;
+            BarcodeRewardPolicy policy = barcodeBudgetService.appliesTo(channel)
+                    ? barcodeBudgetService.requirePolicy(initiativeId) : null;
             InitiativeConfig initiative = policy == null
                     ? checkInitiative(trxBarCodeCreationRequest, today)
                     : checkPublishedInitiative(policy, today);
@@ -101,8 +101,8 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                 WalletDTO wallet = checkWallet(initiativeId, userId);
                 responseBudgetCents = useVoucherCreationV2 ? wallet.getAmountCents() : wallet.getInitialAmountCents();
             } else {
-                var key = standardBudgetService.resolveEligibleKey(policy, userId);
-                budget = StandardBarcodeBudgetService.toEvaluatorBudget(standardBudgetService.readBudget(key));
+                var key = barcodeBudgetService.resolveEligibleKey(policy, userId);
+                budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
                 if (budget.availableCents() == 0) {
                     throw budgetExhausted(initiativeId);
                 }

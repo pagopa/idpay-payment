@@ -15,7 +15,7 @@ import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 
 @Service
 @RequiredArgsConstructor
-class StandardBarcodeBudgetService {
+class BarcodeBudgetService {
 
     private final BarcodeBudgetPolicyService policies;
     private final BeneficiaryBudgetRepository budgets;
