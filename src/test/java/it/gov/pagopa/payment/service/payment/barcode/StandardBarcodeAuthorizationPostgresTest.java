@@ -181,12 +181,13 @@ class StandardBarcodeAuthorizationPostgresTest {
         var payment = insertPayment("missing-policy", 80, 0);
         jdbc.update("UPDATE " + SCHEMA
                 + "transaction SET \"extendedAuthorization\" = TRUE WHERE id = ?", payment.id());
-        var service = endpoint(payment, null);
+        var commonAuth = mock(CommonAuthServiceImpl.class);
+        var service = endpoint(payment, null, commonAuth);
 
         assertEquals(PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE,
                 assertThrows(BeneficiaryBudgetPolicyUnavailableException.class, () -> authorize(service, payment)).getCode());
-        verify(walletCheck, never()).invokeRuleEngine(any(Transaction.class));
-        verify(walletCheck, never()).checkTrxStatusToInvokePreAuth(any(Transaction.class));
+        verify(commonAuth, never()).invokeRuleEngine(any(Transaction.class));
+        verify(commonAuth, never()).checkTrxStatusToInvokePreAuth(any(Transaction.class));
         assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 0, 0), budget());
         assertEquals(0, allocations(payment.id()));
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(payment.id()));
@@ -333,9 +334,13 @@ class StandardBarcodeAuthorizationPostgresTest {
     }
 
     private BarCodeAuthPaymentServiceImpl endpoint(Identity payment, BarcodeRewardPolicy policy) {
+        return endpoint(payment, policy, mock(CommonAuthServiceImpl.class));
+    }
+
+    private BarCodeAuthPaymentServiceImpl endpoint(Identity payment, BarcodeRewardPolicy policy,
+                                                    CommonAuthServiceImpl commonAuth) {
         var scan = mock(BarCodeAuthorizationExpiredService.class);
         var merchant = mock(MerchantConnector.class);
-        var walletCheck = mock(CommonAuthServiceImpl.class);
         var policyRepository = mock(BarcodeRewardPolicyRepository.class);
         var audit = mock(AuditUtilities.class);
         when(scan.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(payment.trxCode(), "initiative"))
@@ -344,7 +349,7 @@ class StandardBarcodeAuthorizationPostgresTest {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             return PointOfSaleDTO.builder().type(PointOfSaleTypeEnum.values()[0]).businessName("Store").build();
         });
-        when(walletCheck.checkWalletStatusAndReturn("initiative", "user")).thenAnswer(invocation -> {
+        when(commonAuth.checkWalletStatusAndReturn("initiative", "user")).thenAnswer(invocation -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             return WalletDTO.builder().familyId("family").build();
         });
@@ -358,7 +363,7 @@ class StandardBarcodeAuthorizationPostgresTest {
         var inputs = new BarcodeBudgetService(new BarcodeBudgetPolicyService(policyRepository), budgets);
         var validation = new BarCodeAdditionalPropertiesValidationResolver(
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
-        return new BarCodeAuthPaymentServiceImpl(scan, merchant, walletCheck, null, validation, inputs, authorization, audit);
+        return new BarCodeAuthPaymentServiceImpl(scan, merchant, commonAuth, null, validation, inputs, authorization, audit);
     }
 
     private AuthPaymentDTO authorize(BarCodeAuthPaymentServiceImpl service, Identity attempt) {
