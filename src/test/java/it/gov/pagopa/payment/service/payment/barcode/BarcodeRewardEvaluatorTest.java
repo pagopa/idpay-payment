@@ -48,6 +48,19 @@ class BarcodeRewardEvaluatorTest {
     }
 
     @Test
+    void budgetRejectsNegativeValuesAndAllocatedSpendAboveInitialAmount() {
+        assertThrows(IllegalArgumentException.class, () -> new Budget(-1, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Budget(1, -1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Budget(1, 2, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Budget(1, 0, -1));
+    }
+
+    @Test
+    void voucherRejectsNonPositiveStoredCap() {
+        assertThrows(IllegalArgumentException.class, () -> new Voucher(0));
+    }
+
+    @Test
     void decoderUsesEnrichedProductTypeAndDoesNotSubtractAggregateSpendFromProductOrVoucherLimits() {
         var decoder = policy("100", PRODUCT_CAPS, null);
         var budget = new Budget(15_000, 4_000, 1);
