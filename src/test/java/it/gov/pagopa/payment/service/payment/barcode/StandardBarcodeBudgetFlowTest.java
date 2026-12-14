@@ -5,7 +5,6 @@ import it.gov.pagopa.payment.configuration.BarCodeAdditionalPropertiesValidation
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.Initiative;
 import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.Owner;
-import it.gov.pagopa.payment.configuration.BarcodeBudgetOwnershipProperties.VoucherMode;
 import it.gov.pagopa.payment.connector.decrypt.DecryptRestConnector;
 import it.gov.pagopa.payment.connector.rest.reward.RewardCalculatorConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.WalletConnector;
@@ -79,13 +78,13 @@ class StandardBarcodeBudgetFlowTest {
     @Mock private AuditUtilities audit;
 
     @ParameterizedTest
-    @CsvSource(value = {"PER_BARCODE, false, null, 500, 5", "PER_BARCODE, false, 500, 500, 15",
-            "LEGACY, false, 200, 200, 15", "LEGACY, true, 501, 500, 5"}, nullValues = "null")
-    void issuesUnifiedVoucherUsingPaymentFunds(VoucherMode manifestMode, boolean v1, Long selected, long cap, int minutes) {
+    @CsvSource(value = {"false, null, 500, 5", "false, 500, 500, 15",
+            "false, 200, 200, 15", "true, 501, 500, 5"}, nullValues = "null")
+    void issuesUnifiedVoucherUsingPaymentFunds(boolean v1, Long selected, long cap, int minutes) {
         stubIssuanceRule();
         stubPublication(REVISION, null);
         stubBudget(500);
-        var service = creation(Map.of(ID, paymentOwned(manifestMode)));
+        var service = creation(Map.of(ID, paymentOwned()));
 
         var request = new TransactionBarCodeCreationRequest(ID, selected);
         TransactionBarCodeResponse response = v1 ? service.createLegacyTransaction(request, TRX_CHANNEL_BARCODE, USER)
@@ -110,7 +109,7 @@ class StandardBarcodeBudgetFlowTest {
         when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.of(rule));
         stubPublication(REVISION, null);
         stubBudget(500);
-        var response = creation(Map.of(ID, paymentOwned(VoucherMode.LEGACY)))
+        var response = creation(Map.of(ID, paymentOwned()))
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, 200L), TRX_CHANNEL_BARCODE, USER);
         assertEquals(200L, response.getVoucherAmountCents());
         assertEquals(500L, response.getResidualBudgetCents());
@@ -123,7 +122,7 @@ class StandardBarcodeBudgetFlowTest {
         stubIssuanceRule();
         stubPublication(REVISION, null);
         stubBudget(available);
-        var service = creation(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)));
+        var service = creation(Map.of(ID, paymentOwned()));
         var exceptionType = switch (reason) {
             case "INVALID" -> TransactionInvalidException.class;
             case "ABOVE" -> VoucherAmountExceedsBalanceException.class;
@@ -143,7 +142,7 @@ class StandardBarcodeBudgetFlowTest {
         stubEligibleWallet();
         when(budgets.findByKey(KEY)).thenReturn(Optional.of(budget(150)), Optional.of(budget(60)), Optional.of(budget(0)));
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
-        var service = preview(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)));
+        var service = preview(Map.of(ID, paymentOwned()));
 
         var first = service.previewPayment(ID, CODE, Map.of(), 1_000L);
         assertEquals(SyncTrxStatus.REWARDED, first.getStatus());
@@ -172,7 +171,7 @@ class StandardBarcodeBudgetFlowTest {
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var result = preview(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)))
+        var result = preview(Map.of(ID, paymentOwned()))
                 .previewPayment(ID, CODE, Map.of("productType", "DIGITAL"), 1_000L);
         assertEquals(70L, result.getRewardCents());
         assertEquals(Map.of("productType", "DIGITAL"), result.getAdditionalProperties());
@@ -188,7 +187,7 @@ class StandardBarcodeBudgetFlowTest {
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var result = preview(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)))
+        var result = preview(Map.of(ID, paymentOwned()))
                 .previewPayment(ID, CODE, Map.of(), 1_000L);
 
         assertEquals(SyncTrxStatus.REJECTED, result.getStatus());
@@ -206,7 +205,7 @@ class StandardBarcodeBudgetFlowTest {
         when(calculator.previewTransaction(trx)).thenReturn(AuthPaymentDTO.builder().rewardCents(33L).build());
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var service = preview(extended ? Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)) : Map.of());
+        var service = preview(extended ? Map.of(ID, paymentOwned()) : Map.of());
         assertEquals(33L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
         verifyNoInteractions(policies, budgets);
     }
@@ -214,7 +213,7 @@ class StandardBarcodeBudgetFlowTest {
     @Test
     void enabledOwnershipDoesNotInterceptExtendedIssuance() {
         when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
-        var result = creation(Map.of("other", paymentOwned(VoucherMode.PER_BARCODE)))
+        var result = creation(Map.of("other", paymentOwned()))
                 .createExtendedTransaction(new TransactionBarCodeCreationRequest(ID, 123L), TRX_CHANNEL_BARCODE, USER);
         var saved = ArgumentCaptor.forClass(Transaction.class);
         verify(transactionService).generateTrxCodeAndSave(saved.capture(), anyString());
@@ -226,7 +225,7 @@ class StandardBarcodeBudgetFlowTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void enabledStandardTrafficFailsClosedForNonPaymentOwnership(boolean classified) {
-        Map<String, Initiative> ownership = Map.of(classified ? ID : "other", new Initiative(Owner.CALCULATOR, null, null));
+        Map<String, Initiative> ownership = Map.of(classified ? ID : "other", new Initiative(Owner.CALCULATOR, null));
         String code = classified ? "PAYMENT_BARCODE_BUDGET_NOT_OWNED" : "PAYMENT_BARCODE_BUDGET_OWNER_UNKNOWN";
         stubTransaction(false);
         assertCode(code, () -> preview(ownership).previewPayment(ID, CODE, Map.of(), 1_000L));
@@ -240,7 +239,7 @@ class StandardBarcodeBudgetFlowTest {
         stubTransaction(false);
         stubPublication(REVISION.minusSeconds(1), null);
         assertCode("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE", () ->
-                preview(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE))).previewPayment(ID, CODE, Map.of(), 1_000L));
+                preview(Map.of(ID, paymentOwned())).previewPayment(ID, CODE, Map.of(), 1_000L));
         verifyNoInteractions(budgets, wallet, calculator);
     }
 
@@ -250,7 +249,7 @@ class StandardBarcodeBudgetFlowTest {
         stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().amountCents(9_999L).build());
         assertCode("PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE", () ->
-                preview(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE))).previewPayment(ID, CODE, Map.of(), 1_000L));
+                preview(Map.of(ID, paymentOwned())).previewPayment(ID, CODE, Map.of(), 1_000L));
         verifyNoInteractions(budgets, calculator);
     }
 
@@ -260,7 +259,7 @@ class StandardBarcodeBudgetFlowTest {
         stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").amountCents(9_999L).build());
         assertCode("PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED", () ->
-                creation(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)))
+                creation(Map.of(ID, paymentOwned()))
                         .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verify(budgets).findByKey(KEY);
         verifyNoInteractions(transactionService, calculator);
@@ -271,7 +270,7 @@ class StandardBarcodeBudgetFlowTest {
         stubIssuanceRule();
         stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").status("SUSPENDED").build());
-        assertThrows(UserSuspendedException.class, () -> creation(Map.of(ID, paymentOwned(VoucherMode.PER_BARCODE)))
+        assertThrows(UserSuspendedException.class, () -> creation(Map.of(ID, paymentOwned()))
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, calculator, transactionService);
     }
@@ -336,8 +335,8 @@ class StandardBarcodeBudgetFlowTest {
         return new BeneficiaryBudget(KEY, 1_000, 1_000 - available, 1, 2);
     }
 
-    private static Initiative paymentOwned(VoucherMode mode) {
-        return new Initiative(Owner.PAYMENT, REVISION, mode);
+    private static Initiative paymentOwned() {
+        return new Initiative(Owner.PAYMENT, REVISION);
     }
 
     private static void assertCode(String code, org.junit.jupiter.api.function.Executable operation) {
