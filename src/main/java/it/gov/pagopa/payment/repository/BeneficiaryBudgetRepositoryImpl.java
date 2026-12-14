@@ -48,12 +48,29 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
     @Transactional(propagation = Propagation.MANDATORY)
     public BeneficiaryBudget applyAuthorization(BeneficiaryBudget locked, long spendCents,
                                                 int countDelta, long amountDeltaCents) {
-        if (spendCents < 0 || countDelta < 0 || countDelta > 1 || amountDeltaCents < 0) {
-            throw new IllegalArgumentException("Invalid authorization budget delta");
-        }
+        validateAllocation(spendCents, countDelta, amountDeltaCents);
         if (spendCents == 0 && countDelta == 0 && amountDeltaCents == 0) {
             return locked;
         }
+        return applyDelta(locked, spendCents, countDelta, amountDeltaCents);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public BeneficiaryBudget releaseAllocation(BeneficiaryBudget locked, long spendCents,
+                                               int countDelta, long amountDeltaCents) {
+        validateAllocation(spendCents, countDelta, amountDeltaCents);
+        return applyDelta(locked, -spendCents, -countDelta, -amountDeltaCents);
+    }
+
+    private static void validateAllocation(long spendCents, int countDelta, long amountDeltaCents) {
+        if (spendCents < 0 || countDelta < 0 || countDelta > 1 || amountDeltaCents < 0) {
+            throw new IllegalArgumentException("Invalid budget allocation delta");
+        }
+    }
+
+    private BeneficiaryBudget applyDelta(BeneficiaryBudget locked, long spendCents,
+                                         int countDelta, long amountDeltaCents) {
         var key = locked.key();
         return forKey("""
                 UPDATE "idpay-pagamenti".beneficiary_budget
@@ -73,7 +90,7 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
                 .param("version", locked.budgetVersion())
                 .query((rs, rowNum) -> mapBudget(key, rs))
                 .optional()
-                .orElseThrow(() -> new IllegalStateException("Locked budget changed during authorization"));
+                .orElseThrow(() -> new IllegalStateException("Locked budget version changed"));
     }
 
     @Override
