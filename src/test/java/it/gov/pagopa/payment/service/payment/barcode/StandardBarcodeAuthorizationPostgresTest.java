@@ -1,6 +1,5 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
-import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.configuration.BarCodeAdditionalPropertiesValidationProperties;
 import it.gov.pagopa.payment.connector.rest.merchant.MerchantConnector;
 import it.gov.pagopa.payment.connector.rest.merchant.dto.PointOfSaleDTO;
@@ -11,6 +10,7 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
@@ -69,6 +69,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -180,8 +181,8 @@ class StandardBarcodeAuthorizationPostgresTest {
                 + "transaction SET \"extendedAuthorization\" = NULL WHERE id = ?", payment.id());
         var service = endpoint(payment, null);
 
-        assertEquals("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE",
-                assertThrows(ClientExceptionWithBody.class, () -> authorize(service, payment)).getCode());
+        assertEquals(PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE,
+                assertThrows(BeneficiaryBudgetPolicyUnavailableException.class, () -> authorize(service, payment)).getCode());
         assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 0, 0), budget());
         assertEquals(0, allocations(payment.id()));
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(payment.id()));
