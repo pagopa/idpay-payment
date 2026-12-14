@@ -14,6 +14,8 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.repository.TransactionRepository;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredService;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesOperation;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesValidationResolver;
@@ -42,6 +44,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     private final CommonAuthServiceImpl commonAuthService;
     private final DecryptRestConnector decryptRestConnector;
     private final BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver;
+    private final StandardBarcodeBudgetService standardBudgetService;
     protected final AuditUtilities auditUtilities;
 
     public BarCodeAuthPaymentServiceImpl(BarCodeAuthorizationExpiredService barCodeAuthorizationExpiredService,
@@ -50,6 +53,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                                          CommonAuthServiceImpl commonAuthService,
                                          DecryptRestConnector decryptRestConnector,
                                          BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver,
+                                         StandardBarcodeBudgetService standardBudgetService,
                                          AuditUtilities auditUtilities) {
         this.barCodeAuthorizationExpiredService = barCodeAuthorizationExpiredService;
         this.merchantConnector = merchantConnector;
@@ -57,6 +61,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         this.commonAuthService = commonAuthService;
         this.decryptRestConnector = decryptRestConnector;
         this.additionalPropertiesValidationResolver = additionalPropertiesValidationResolver;
+        this.standardBudgetService = standardBudgetService;
         this.auditUtilities = auditUtilities;
     }
 
@@ -79,15 +84,9 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                         "Cannot find transaction with trxCode [%s] for initiative [%s]".formatted(
                                 normalizedTrxCode, initiativeId)));
 
-        transaction.setAmountCents(amountCents);
-        transaction.setAdditionalProperties(validateAdditionalProperties(
-                transaction,
-                additionalProperties,
-                BarCodeAdditionalPropertiesOperation.PREVIEW));
-        transaction.setProductType(transaction.getAdditionalProperties().get(PRODUCT_TYPE_KEY));
-
-        final AuthPaymentDTO preview = commonAuthService
-                .previewPayment(transaction, transaction.getUserId());
+        Map<String, String> enriched = validateAdditionalProperties(
+                transaction, additionalProperties, BarCodeAdditionalPropertiesOperation.PREVIEW);
+        final AuthPaymentDTO preview = previewWithPaymentBudget(transaction, amountCents, enriched.get(PRODUCT_TYPE_KEY));
 
         final long rewardCents = Objects.requireNonNullElse(preview.getRewardCents(), 0L);
         final long residualAmountCents = amountCents - rewardCents;
@@ -103,8 +102,28 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                 .rewardCents(preview.getRewardCents())
                 .residualAmountCents(residualAmountCents)
                 .userId(userCf)
-                .additionalProperties(transaction.getAdditionalProperties())
+                .additionalProperties(enriched)
                 .extendedAuthorization(transaction.getExtendedAuthorization())
+                .build();
+    }
+
+    private AuthPaymentDTO previewWithPaymentBudget(Transaction transaction, long amountCents, String productType) {
+        commonAuthService.checkNotAllowPreviewOperation(transaction);
+        var policy = standardBudgetService.requirePolicy(transaction.getInitiativeId());
+        var key = standardBudgetService.resolveEligibleKey(policy, transaction.getUserId());
+        var budget = StandardBarcodeBudgetService.toEvaluatorBudget(standardBudgetService.readBudget(key));
+        Long cap = transaction.getVoucherAmountCents();
+        if (cap == null || cap <= 0) {
+            throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID,
+                    "The stored voucher amount must be positive");
+        }
+        var evaluation = BarcodeRewardEvaluator.evaluate(policy, amountCents, productType, budget,
+                new Voucher(cap), transaction.getRewardCents());
+        return AuthPaymentDTO.builder()
+                .trxCode(transaction.getTrxCode())
+                .trxDate(transaction.getTrxDate())
+                .status(evaluation.outcome() == Outcome.REWARDED ? SyncTrxStatus.REWARDED : SyncTrxStatus.REJECTED)
+                .rewardCents(evaluation.rewardCents())
                 .build();
     }
 

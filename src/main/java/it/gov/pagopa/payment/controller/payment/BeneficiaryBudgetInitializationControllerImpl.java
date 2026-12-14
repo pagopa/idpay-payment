@@ -6,7 +6,6 @@ import it.gov.pagopa.common.web.exception.ErrorManager;
 import it.gov.pagopa.payment.dto.BeneficiaryBudgetInitializationRequest;
 import it.gov.pagopa.payment.service.payment.budget.BeneficiaryBudgetInitializationService;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.RestController;
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST;
 
 @RestController
-@ConditionalOnProperty(name = "app.beneficiary-budget.initialization.enabled", havingValue = "true")
 public class BeneficiaryBudgetInitializationControllerImpl implements BeneficiaryBudgetInitializationController {
 
     private final BeneficiaryBudgetInitializationService service;
