@@ -1,4 +1,4 @@
-package it.gov.pagopa.payment.service.payment.barcode;
+package it.gov.pagopa.payment.service.payment.budget;
 
 import it.gov.pagopa.common.performancelogger.PerformanceLog;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
@@ -16,20 +16,20 @@ import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAY
 
 @Service
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "app.bar-code.budget-ownership.enabled", havingValue = "true")
-public class BarcodeBudgetInitializationServiceImpl implements BarcodeBudgetInitializationService {
+@ConditionalOnProperty(name = "app.beneficiary-budget.initialization.enabled", havingValue = "true")
+public class BeneficiaryBudgetInitializationServiceImpl implements BeneficiaryBudgetInitializationService {
 
     private final BarcodeRewardPolicyRepository policies;
     private final BeneficiaryBudgetRepository budgets;
 
     @Override
-    @PerformanceLog("INITIALIZE_BARCODE_BUDGET")
+    @PerformanceLog("INITIALIZE_BENEFICIARY_BUDGET")
     public void initialize(String initiativeId, String userId, String familyId, long initialAmountCents) {
         BarcodeRewardPolicy policy;
         try {
             policy = policies.getPublishedPolicy(initiativeId);
         } catch (IllegalStateException e) {
-            throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE",
+            throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE",
                     "Published barcode reward policy is missing or unsupported", e);
         }
         BeneficiaryBudgetKey key;
@@ -41,7 +41,7 @@ public class BarcodeBudgetInitializationServiceImpl implements BarcodeBudgetInit
         try {
             budgets.initialize(key, initialAmountCents);
         } catch (BeneficiaryBudgetAmountConflictException e) {
-            throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_INITIAL_AMOUNT_CONFLICT", e.getMessage());
+            throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT", e.getMessage());
         }
     }
 }

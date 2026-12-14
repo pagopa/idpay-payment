@@ -80,15 +80,15 @@ These fixtures cover supported rule arithmetic, not end-to-end Calculator parity
 
 Wallet owns eligibility and sends the **original assigned** `beneficiaryBudgetCents` unchanged. After the global cutover, Wallet sends `ONBOARDING_OK` budget initialization only to Payment, with no Calculator fallback. `JOINED` does not initialize a budget.
 
-Payment's global gate, `app.bar-code.budget-ownership.enabled`, defaults to `false`. There is no per-initiative ownership configuration or configured policy revision. Payment derives the beneficiary type from the initiative's current published policy and rejects initialization if that policy is missing or unsupported.
+Payment's global gate, `app.beneficiary-budget.initialization.enabled`, defaults to `false`. There is no per-initiative ownership configuration or configured policy revision. Payment derives the beneficiary type from the initiative's current published policy and rejects initialization if that policy is missing or unsupported.
 
 The controller is absent when disabled. The internal operation is `POST /idpay/internal/payment/beneficiary-budgets`, with `Content-Type: application/json`; it adds no per-caller credential. The resource is the beneficiary budget, identified by the initiative and beneficiary fields in the request, independent of the barcode used to spend it. The only other `/idpay/internal` controller found here is test support, gated by `app.test-support.enabled` and documented as test-environment-only. The JSON fields are `initiativeId` and `userId` (nonblank), `familyId` (required and nonblank for households, ignored for individuals), and `beneficiaryBudgetCents` (the initial budget amount as a JSON integer from zero through signed 64-bit max). The first initialization and an identical replay return `204` with no body; a replay does not reset allocation, count or version. Members of one household resolve to the same budget. Payment never derives the initial amount from a rule cap or a wallet balance.
 
 | HTTP status | Error code | Meaning |
 | --- | --- | --- |
 | 400 | `PAYMENT_INVALID_REQUEST` | Invalid body or required field |
-| 409 | `PAYMENT_BARCODE_BUDGET_INITIAL_AMOUNT_CONFLICT` | Same beneficiary key with a different initial amount |
-| 503 | `PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE` | Published policy is missing or unsupported |
+| 409 | `PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT` | Same beneficiary key with a different initial amount |
+| 503 | `PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE` | Published policy is missing or unsupported |
 
 The deployment repository configures Payment as a `ClusterIP` service and a shared ingress path of `/idpaypayment/(.*)` (`helm/_global/idpay-payment.yaml`); this application route `/idpay/internal/payment/beneficiary-budgets` has no endpoint-specific ingress rule there. Wallet's `PAYMENT_URI` host is supplied through the external `idpay_payment_host` setting (`helm/_global/idpay-wallet.yaml`), and the ingress chart template and actual host value are external. Therefore the checked-in configuration does not establish whether this route is excluded from public ingress or reachable by Wallet over the intended VPN/private network. Verify the live ingress/rewrite, DNS or service destination, network policies and endpoint reachability before enabling it.
 

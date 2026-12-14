@@ -2,7 +2,7 @@ package it.gov.pagopa.payment.controller;
 
 import it.gov.pagopa.payment.configuration.AppConfigurationProperties;
 import it.gov.pagopa.payment.configuration.PaymentErrorManagerConfig;
-import it.gov.pagopa.payment.controller.payment.BarcodeBudgetInitializationControllerImpl;
+import it.gov.pagopa.payment.controller.payment.BeneficiaryBudgetInitializationControllerImpl;
 import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetAmountConflictException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
@@ -10,7 +10,7 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetInitializationServiceImpl;
+import it.gov.pagopa.payment.service.payment.budget.BeneficiaryBudgetInitializationServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -38,14 +38,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(value = BarcodeBudgetInitializationControllerImpl.class,
+@WebMvcTest(value = BeneficiaryBudgetInitializationControllerImpl.class,
         excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class},
         properties = {
-        "app.bar-code.budget-ownership.enabled=true"
+        "app.beneficiary-budget.initialization.enabled=true"
 })
 @AutoConfigureMockMvc(addFilters = false)
-@Import({AppConfigurationProperties.class, BarcodeBudgetInitializationServiceImpl.class, PaymentErrorManagerConfig.class})
-class BarcodeBudgetInitializationControllerTest {
+@Import({AppConfigurationProperties.class, BeneficiaryBudgetInitializationServiceImpl.class, PaymentErrorManagerConfig.class})
+class BeneficiaryBudgetInitializationControllerTest {
 
     static final String ENDPOINT = "/idpay/internal/payment/beneficiary-budgets";
     private static final Instant PUBLISHED = Instant.parse("2026-11-30T09:00:00Z");
@@ -94,7 +94,7 @@ class BarcodeBudgetInitializationControllerTest {
 
         mockMvc.perform(request(body("payment-demo", "user", "null", "43")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_INITIAL_AMOUNT_CONFLICT"));
+                .andExpect(jsonPath("$.code").value("PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT"));
     }
 
     @Test
@@ -110,7 +110,7 @@ class BarcodeBudgetInitializationControllerTest {
         when(policies.getPublishedPolicy("payment-demo")).thenThrow(new IllegalStateException("Missing policy"));
         mockMvc.perform(request(body("payment-demo", "user", "null", "42")))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE"));
+                .andExpect(jsonPath("$.code").value("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE"));
         verifyNoInteractions(budgets);
     }
 

@@ -1,6 +1,6 @@
 package it.gov.pagopa.payment.controller;
 
-import it.gov.pagopa.payment.controller.payment.BarcodeBudgetInitializationControllerImpl;
+import it.gov.pagopa.payment.controller.payment.BeneficiaryBudgetInitializationControllerImpl;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
@@ -10,14 +10,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static it.gov.pagopa.payment.controller.BarcodeBudgetInitializationControllerTest.ENDPOINT;
+import static it.gov.pagopa.payment.controller.BeneficiaryBudgetInitializationControllerTest.ENDPOINT;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(value = BarcodeBudgetInitializationControllerImpl.class,
+@WebMvcTest(value = BeneficiaryBudgetInitializationControllerImpl.class,
         excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class})
 @AutoConfigureMockMvc(addFilters = false)
-class BarcodeBudgetInitializationDisabledTest {
+class BeneficiaryBudgetInitializationDisabledTest {
 
     @Autowired
     private MockMvc mockMvc;

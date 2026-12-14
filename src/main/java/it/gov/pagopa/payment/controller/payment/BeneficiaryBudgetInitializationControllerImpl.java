@@ -4,7 +4,7 @@ import it.gov.pagopa.common.web.dto.ErrorDTO;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.common.web.exception.ErrorManager;
 import it.gov.pagopa.payment.dto.BeneficiaryBudgetInitializationRequest;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetInitializationService;
+import it.gov.pagopa.payment.service.payment.budget.BeneficiaryBudgetInitializationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -16,12 +16,12 @@ import org.springframework.web.bind.annotation.RestController;
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST;
 
 @RestController
-@ConditionalOnProperty(name = "app.bar-code.budget-ownership.enabled", havingValue = "true")
-public class BarcodeBudgetInitializationControllerImpl implements BarcodeBudgetInitializationController {
+@ConditionalOnProperty(name = "app.beneficiary-budget.initialization.enabled", havingValue = "true")
+public class BeneficiaryBudgetInitializationControllerImpl implements BeneficiaryBudgetInitializationController {
 
-    private final BarcodeBudgetInitializationService service;
+    private final BeneficiaryBudgetInitializationService service;
 
-    public BarcodeBudgetInitializationControllerImpl(BarcodeBudgetInitializationService service) {
+    public BeneficiaryBudgetInitializationControllerImpl(BeneficiaryBudgetInitializationService service) {
         this.service = service;
     }
 
@@ -39,7 +39,7 @@ public class BarcodeBudgetInitializationControllerImpl implements BarcodeBudgetI
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorDTO> handleMalformedBody(HttpServletRequest request) {
         var error = new ClientExceptionWithBody(HttpStatus.BAD_REQUEST, PAYMENT_INVALID_REQUEST,
-                "Invalid barcode budget initialization request body");
+                "Invalid beneficiary budget initialization request body");
         ErrorManager.logClientException(error, request);
         return ResponseEntity.badRequest().body(new ErrorDTO(error.getCode(), error.getMessage()));
     }
