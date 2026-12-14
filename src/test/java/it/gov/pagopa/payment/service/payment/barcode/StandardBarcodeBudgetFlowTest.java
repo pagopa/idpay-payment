@@ -14,6 +14,7 @@ import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.UserSuspendedException;
@@ -223,9 +224,9 @@ class StandardBarcodeBudgetFlowTest {
     void enabledStandardTrafficFailsClosedWithoutAPublishedPolicy() {
         stubTransaction(false).setExtendedAuthorization(null);
         when(policies.getPublishedPolicy(ID)).thenThrow(new IllegalStateException("Missing or unsupported policy"));
-        String code = "PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE";
-        assertCode(code, () -> preview(true).previewPayment(ID, CODE, Map.of(), 1_000L));
-        assertCode(code, () -> creation(true)
+        String code = "PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE";
+        assertPolicyUnavailable(code, () -> preview(true).previewPayment(ID, CODE, Map.of(), 1_000L));
+        assertPolicyUnavailable(code, () -> creation(true)
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, rules, wallet, transactionService, calculator);
     }
@@ -234,7 +235,7 @@ class StandardBarcodeBudgetFlowTest {
     void issuanceCannotMixPublishedPolicyAndConfigurationRevisions() {
         stubPublication(REVISION, null);
         when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.empty());
-        assertCode("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE", () ->
+        assertPolicyUnavailable("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE", () ->
                 creation(true).createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, wallet, calculator, transactionService);
     }
@@ -332,5 +333,9 @@ class StandardBarcodeBudgetFlowTest {
 
     private static void assertCode(String code, org.junit.jupiter.api.function.Executable operation) {
         assertEquals(code, assertThrows(ClientExceptionWithBody.class, operation).getCode());
+    }
+
+    private static void assertPolicyUnavailable(String code, org.junit.jupiter.api.function.Executable operation) {
+        assertEquals(code, assertThrows(BeneficiaryBudgetPolicyUnavailableException.class, operation).getCode());
     }
 }

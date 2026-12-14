@@ -1,10 +1,9 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
-import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -14,7 +13,7 @@ public class BarcodeBudgetPolicyService {
     private final boolean enabled;
 
     public BarcodeBudgetPolicyService(BarcodeRewardPolicyRepository policies,
-                                      @Value("${app.bar-code.budget-ownership.enabled:false}") boolean enabled) {
+                                      @Value("${app.beneficiary-budget.initialization.enabled:false}") boolean enabled) {
         this.policies = policies;
         this.enabled = enabled;
     }
@@ -31,8 +30,7 @@ public class BarcodeBudgetPolicyService {
         }
     }
 
-    static ClientExceptionWithBody policyUnavailable(Throwable cause) {
-        return new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE",
-                "Published barcode reward policy is missing or unsupported", cause);
+    static BeneficiaryBudgetPolicyUnavailableException policyUnavailable(Throwable cause) {
+        return new BeneficiaryBudgetPolicyUnavailableException(cause);
     }
 }
