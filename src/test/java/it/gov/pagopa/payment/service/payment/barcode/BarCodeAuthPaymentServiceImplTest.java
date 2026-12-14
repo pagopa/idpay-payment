@@ -168,6 +168,8 @@ class BarCodeAuthPaymentServiceImplTest {
     @Test
     void previewPayment_ok() {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
+        OffsetDateTime trxEndDate = OffsetDateTime.parse("2026-12-10T16:00:00+01:00");
+        trx.setTrxEndDate(trxEndDate);
         String initiativeId = trx.getInitiativeId();
         Map<String, String> additionalProperties = Map.of("customField", "customValue", "productType", "DIGITAL");
         when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(anyString(), eq(initiativeId), any())).thenReturn(Optional.of(trx));
@@ -181,6 +183,7 @@ class BarCodeAuthPaymentServiceImplTest {
         PreviewPaymentResultDTO result = barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", additionalProperties, 90000L);
         assertNotNull(result);
         assertEquals(additionalProperties, result.getAdditionalProperties());
+        assertEquals(trxEndDate, result.getTrxEndDate());
     }
 
     @Test

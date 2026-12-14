@@ -355,7 +355,27 @@ class BarCodePaymentControllerTest {
 
         PreviewPaymentResponseDTO response = objectMapper.readValue(result.getResponse().getContentAsString(), PreviewPaymentResponseDTO.class);
         assertEquals(Map.of("customField", "validatedCustomValue"), response.getAdditionalProperties());
+        assertNull(response.getTrxEndDate());
         verify(barCodePaymentService).previewPayment("initiativeId", "trxCode", Map.of("customField", "customValue"), 100L);
+    }
+
+    @Test
+    void previewPayment_withoutApiVersion_omitsTrxEndDate() throws Exception {
+        PreviewPaymentRequestDTO request = PreviewPaymentRequestDTO.builder()
+                .amountCents(BigDecimal.valueOf(100))
+                .build();
+        when(barCodePaymentService.previewPayment(any(), any(), any(), any()))
+                .thenReturn(buildPreviewPaymentResult(Map.of()));
+
+        MvcResult result = mockMvc.perform(
+                        put("/idpay/payment/initiatives/{initiativeId}/bar-code/{trxCode}/preview", "initiativeId", "trxCode")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertFalse(response.has("trxEndDate"));
     }
 
     @Test
@@ -399,9 +419,54 @@ class BarCodePaymentControllerTest {
         PreviewPaymentResponseDTO response = objectMapper.readValue(result.getResponse().getContentAsString(), PreviewPaymentResponseDTO.class);
         assertEquals(Map.of("customField", "validatedCustomValue"), response.getAdditionalProperties());
         JsonNode jsonNode = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertFalse(jsonNode.has("trxEndDate"));
         assertFalse(jsonNode.has("productName"));
         assertFalse(jsonNode.has("productGtin"));
         verify(barCodePaymentService).previewPayment("initiativeId", "trxCode", Map.of("customField", "customValue"), 100L);
+    }
+
+    @Test
+    void previewPaymentV3_includesTrxEndDate() throws Exception {
+        PreviewPaymentRequestDTO request = PreviewPaymentRequestDTO.builder()
+                .amountCents(BigDecimal.valueOf(100))
+                .build();
+        OffsetDateTime trxEndDate = OffsetDateTime.parse("2026-12-10T16:00:00+01:00");
+        PreviewPaymentResultDTO previewPaymentResultDTO = buildPreviewPaymentResult(Map.of());
+        previewPaymentResultDTO.setTrxEndDate(trxEndDate);
+        when(barCodePaymentService.previewPayment(any(), any(), any(), any()))
+                .thenReturn(previewPaymentResultDTO);
+
+        MvcResult result = mockMvc.perform(
+                        put("/idpay/payment/initiatives/{initiativeId}/bar-code/{trxCode}/preview", "initiativeId", "trxCode")
+                                .header("X-API-Version", "3")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        PreviewPaymentResponseDTO resultPreview = objectMapper.readValue(
+                result.getResponse().getContentAsString(),
+                PreviewPaymentResponseDTO.class);
+        assertNotNull(resultPreview.getTrxEndDate());
+        assertEquals(trxEndDate.toInstant(), resultPreview.getTrxEndDate().toInstant());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "4", "3,2"})
+    void previewPayment_rejectsUnsupportedApiVersion(String apiVersion) throws Exception {
+        PreviewPaymentRequestDTO request = PreviewPaymentRequestDTO.builder()
+                .amountCents(BigDecimal.valueOf(100))
+                .build();
+
+        mockMvc.perform(
+                        put("/idpay/payment/initiatives/{initiativeId}/bar-code/{trxCode}/preview", "initiativeId", "trxCode")
+                                .header("X-API-Version", apiVersion)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST));
+
+        verifyNoInteractions(barCodePaymentService);
     }
 
     @Test
@@ -587,6 +652,7 @@ class BarCodePaymentControllerTest {
         return PreviewPaymentResultDTO.builder()
                 .trxCode("trxCode")
                 .trxDate(OffsetDateTime.now(ZoneId.of("Europe/Rome")))
+                .trxEndDate(OffsetDateTime.parse("2026-12-10T16:00:00+01:00"))
                 .status(SyncTrxStatus.AUTHORIZED)
                 .originalAmountCents(700L)
                 .rewardCents(100L)
