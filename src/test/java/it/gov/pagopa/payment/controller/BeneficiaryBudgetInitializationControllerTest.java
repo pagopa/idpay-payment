@@ -2,6 +2,7 @@ package it.gov.pagopa.payment.controller;
 
 import it.gov.pagopa.payment.configuration.AppConfigurationProperties;
 import it.gov.pagopa.payment.configuration.PaymentErrorManagerConfig;
+import it.gov.pagopa.payment.configuration.ServiceExceptionConfig;
 import it.gov.pagopa.payment.controller.payment.BeneficiaryBudgetInitializationControllerImpl;
 import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetAmountConflictException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
@@ -44,7 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.beneficiary-budget.initialization.enabled=true"
 })
 @AutoConfigureMockMvc(addFilters = false)
-@Import({AppConfigurationProperties.class, BeneficiaryBudgetInitializationServiceImpl.class, PaymentErrorManagerConfig.class})
+@Import({AppConfigurationProperties.class, BeneficiaryBudgetInitializationServiceImpl.class,
+        PaymentErrorManagerConfig.class, ServiceExceptionConfig.class})
 class BeneficiaryBudgetInitializationControllerTest {
 
     static final String ENDPOINT = "/idpay/internal/payment/beneficiary-budgets";

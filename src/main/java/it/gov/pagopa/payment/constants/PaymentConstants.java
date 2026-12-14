@@ -70,6 +70,10 @@ public class PaymentConstants {
     public static final String REWARD_BATCH_ELIGIBILITY_NOT_ALLOWED = "PAYMENT_REWARD_BATCH_ELIGIBILITY_NOT_ALLOWED";
     public static final String TRANSACTION_CONFLICT = "PAYMENT_TRANSACTION_CONFLICT";
     public static final String INVOICE_NOT_FOUND = "PAYMENT_INVOICE_NOT_FOUND";
+    public static final String PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT =
+            "PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT";
+    public static final String PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE =
+            "PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE";
   }
 
   public static final class ExceptionMessage {
