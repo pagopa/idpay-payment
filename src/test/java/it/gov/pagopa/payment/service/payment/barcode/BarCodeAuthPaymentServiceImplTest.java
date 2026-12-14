@@ -78,6 +78,7 @@ class BarCodeAuthPaymentServiceImplTest {
                 decryptRestConnector,
                 validationResolver,
                 standardBudgetService,
+                null,
                 auditUtilitiesMock);
     }
 
