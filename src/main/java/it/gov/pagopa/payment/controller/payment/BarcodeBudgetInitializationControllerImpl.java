@@ -3,7 +3,7 @@ package it.gov.pagopa.payment.controller.payment;
 import it.gov.pagopa.common.web.dto.ErrorDTO;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.common.web.exception.ErrorManager;
-import it.gov.pagopa.payment.dto.BarcodeBudgetInitializationRequest;
+import it.gov.pagopa.payment.dto.BeneficiaryBudgetInitializationRequest;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeBudgetInitializationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -26,7 +26,7 @@ public class BarcodeBudgetInitializationControllerImpl implements BarcodeBudgetI
     }
 
     @Override
-    public ResponseEntity<Void> initialize(BarcodeBudgetInitializationRequest request) {
+    public ResponseEntity<Void> initialize(BeneficiaryBudgetInitializationRequest request) {
         var cents = request.beneficiaryBudgetCents();
         if (!cents.isIntegralNumber() || !cents.canConvertToLong() || cents.longValue() < 0) {
             throw new ClientExceptionWithBody(HttpStatus.BAD_REQUEST, PAYMENT_INVALID_REQUEST,

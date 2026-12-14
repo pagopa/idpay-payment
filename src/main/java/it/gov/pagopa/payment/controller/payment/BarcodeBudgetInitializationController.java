@@ -1,6 +1,6 @@
 package it.gov.pagopa.payment.controller.payment;
 
-import it.gov.pagopa.payment.dto.BarcodeBudgetInitializationRequest;
+import it.gov.pagopa.payment.dto.BeneficiaryBudgetInitializationRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -11,5 +11,5 @@ import org.springframework.web.bind.annotation.RequestMapping;
 public interface BarcodeBudgetInitializationController {
 
     @PostMapping
-    ResponseEntity<Void> initialize(@Valid @RequestBody BarcodeBudgetInitializationRequest request);
+    ResponseEntity<Void> initialize(@Valid @RequestBody BeneficiaryBudgetInitializationRequest request);
 }
