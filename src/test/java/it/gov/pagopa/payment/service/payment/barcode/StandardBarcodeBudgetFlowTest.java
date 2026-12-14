@@ -195,15 +195,16 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
-    void extendedPreviewStillUsesCalculator() {
+    void extendedPreviewUsesPaymentBudget() {
         var trx = stubTransaction(true);
-        when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().build());
-        when(calculator.previewTransaction(trx)).thenReturn(AuthPaymentDTO.builder().rewardCents(33L).build());
+        stubPublication(REVISION, null);
+        stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
         var service = preview();
-        assertEquals(33L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
-        verifyNoInteractions(policies, budgets);
+        assertEquals(300L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
+        verify(budgets).findByKey(KEY);
+        verifyNoInteractions(calculator);
     }
 
     @Test

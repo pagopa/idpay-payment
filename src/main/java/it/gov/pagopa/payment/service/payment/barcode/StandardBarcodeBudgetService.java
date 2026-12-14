@@ -21,8 +21,8 @@ class StandardBarcodeBudgetService {
     private final BeneficiaryBudgetRepository budgets;
     private final CommonAuthServiceImpl commonAuth;
 
-    boolean appliesTo(String channel, Boolean extendedAuthorization) {
-        return TRX_CHANNEL_BARCODE.equals(channel) && !Boolean.TRUE.equals(extendedAuthorization);
+    boolean appliesTo(String channel) {
+        return TRX_CHANNEL_BARCODE.equals(channel);
     }
 
     BarcodeRewardPolicy requirePolicy(String initiativeId) {

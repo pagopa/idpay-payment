@@ -89,7 +89,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
         try {
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
-            BarcodeRewardPolicy policy = standardBudgetService.appliesTo(channel, false)
+            BarcodeRewardPolicy policy = standardBudgetService.appliesTo(channel)
                     ? standardBudgetService.requirePolicy(initiativeId) : null;
             InitiativeConfig initiative = policy == null
                     ? checkInitiative(trxBarCodeCreationRequest, today)

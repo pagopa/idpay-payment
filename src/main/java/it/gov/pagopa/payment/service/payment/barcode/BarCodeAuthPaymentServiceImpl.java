@@ -84,20 +84,9 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                         "Cannot find transaction with trxCode [%s] for initiative [%s]".formatted(
                                 normalizedTrxCode, initiativeId)));
 
-        boolean usePaymentBudget = standardBudgetService.appliesTo(transaction.getChannel(), transaction.getExtendedAuthorization());
-        if (!usePaymentBudget) {
-            transaction.setAmountCents(amountCents);
-        }
         Map<String, String> enriched = validateAdditionalProperties(
                 transaction, additionalProperties, BarCodeAdditionalPropertiesOperation.PREVIEW);
-        final AuthPaymentDTO preview;
-        if (usePaymentBudget) {
-            preview = previewWithPaymentBudget(transaction, amountCents, enriched.get(PRODUCT_TYPE_KEY));
-        } else {
-            transaction.setAdditionalProperties(enriched);
-            transaction.setProductType(enriched.get(PRODUCT_TYPE_KEY));
-            preview = commonAuthService.previewPayment(transaction, transaction.getUserId());
-        }
+        final AuthPaymentDTO preview = previewWithPaymentBudget(transaction, amountCents, enriched.get(PRODUCT_TYPE_KEY));
 
         final long rewardCents = Objects.requireNonNullElse(preview.getRewardCents(), 0L);
         final long residualAmountCents = amountCents - rewardCents;
@@ -119,9 +108,9 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     }
 
     private AuthPaymentDTO previewWithPaymentBudget(Transaction transaction, long amountCents, String productType) {
+        commonAuthService.checkNotAllowPreviewOperation(transaction);
         var policy = standardBudgetService.requirePolicy(transaction.getInitiativeId());
         var key = standardBudgetService.resolveEligibleKey(policy, transaction.getUserId());
-        commonAuthService.checkNotAllowPreviewOperation(transaction);
         var budget = StandardBarcodeBudgetService.toEvaluatorBudget(standardBudgetService.readBudget(key));
         Long cap = transaction.getVoucherAmountCents();
         if (cap == null || cap <= 0) {
