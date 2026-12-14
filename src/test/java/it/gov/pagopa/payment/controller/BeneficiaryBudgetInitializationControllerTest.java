@@ -40,10 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(value = BeneficiaryBudgetInitializationControllerImpl.class,
-        excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class},
-        properties = {
-        "app.beneficiary-budget.initialization.enabled=true"
-})
+        excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class})
 @AutoConfigureMockMvc(addFilters = false)
 @Import({AppConfigurationProperties.class, BeneficiaryBudgetInitializationServiceImpl.class,
         PaymentErrorManagerConfig.class, ServiceExceptionConfig.class})

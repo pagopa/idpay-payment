@@ -1,10 +1,10 @@
 # P00 — Who tracks spending for standard barcodes?
 
-**Decision: do not switch all initiatives to Payment yet.** Today, standard and extended barcodes can draw from the same budget record in Reward Calculator. Moving standard barcodes to Payment while another route can still change the same beneficiary's budget would leave two services tracking spending against one grant.
+**Rollout decision: Payment becomes the sole budget owner for standard and extended barcodes, with QR and IDPay Code unchanged.** There is no existing budget state to carry over, and the cutover will use planned downtime. The findings below still identify shared writers and runtime paths that dependent layers must update before the complete cutover.
 
 For example, if one household can get both types of barcode for the same bonus, buying with either barcode uses the household's shared budget. When onboarding succeeds (`ONBOARDING_OK`), Wallet sends the grant to Calculator and then asks Payment to issue an extended barcode. The code shows that this can happen; it does not show which channels are enabled or whether any spending has occurred in production.
 
-Before deciding which service should own each budget, confirm the full list of initiatives, the channels enabled for each, the published reward rules, and every path that can change a budget, including background jobs and events already in flight. This document alone is not enough to start P01 or P02.
+Before full deployment, confirm the published reward rules and every path that can change barcode budgets, including background jobs and events already in flight. This document alone is not enough to establish production channel enablement or policy parity.
 
 ## What we know about each bonus
 
@@ -50,19 +50,19 @@ These are test cases suggested by the code, not evidence that the target release
 
 For both household bonuses, test that two members spending at the same time share one budget and that a missing family ID is rejected instead of falling back to a personal budget.
 
-## Before switching to Payment
+## Coordinated cutover
 
-**Proposed approach, not a decision.** Wallet and Payment would share one versioned list for the release. For each initiative, it would name one budget owner, the beneficiary type, the enabled channels and budget writers, and the verified published rule. It would not let each channel choose its own owner.
+**Agreed runtime owner.** At the completed cutover, Payment owns standard and extended barcode budgets. Wallet initializes each `ONBOARDING_OK` grant only in Payment; `JOINED` does not initialize a budget. There is no per-initiative ownership routing or Calculator fallback for barcode budgets. The user confirmed no existing budget state needs migration; deploy the Payment and Wallet changes together during planned downtime. QR and IDPay Code remain unchanged.
 
 - **Wallet** would send `ONBOARDING_OK` to exactly one owner and pass `initiativeId`, `userId`, `familyId`, and `beneficiaryBudgetCents` unchanged. `JOINED` would not create a budget.
 - **Payment** would accept grants only for initiatives it owns and identify migrated spending by the standard barcode marker. It would not fall back to Calculator. A household grant would require a family ID. Receiving the same grant again would not change spending, count, or version; a conflicting grant would be rejected.
 - **Unknown or outdated ownership** would block activation instead of defaulting to Calculator.
 
-To approve the switch:
+Before full deployment:
 
-1. Get the official list of initiatives and the published reward rules. Compare them with the APIs and settings actually in use, including Wallet onboarding and extended issuance, Payment's validator, and Calculator's evaluation, recovery, and response events. Confirm the design assumption that no spending has already occurred in the target environment.
-2. Show that no existing route can change a budget that Payment would own. Include extended barcodes issued during onboarding and events that were sent before the switch. Disabling extended barcodes for one initiative does not protect the others.
-3. Stop the whole switch if there is any overlap, unclassified initiative, unknown writer, or unsupported rule. Do not split a budget by channel, create it in both services, or quietly reduce the scope.
+1. Verify the published rules, Payment validators, and Wallet initialization inputs for the initiatives in scope.
+2. Ensure Wallet initialization and standard/extended barcode issuance, preview, authorization, void, and cancellation all use Payment, with no Calculator fallback or other barcode-budget writer left active. Use downtime to quiesce in-flight work; the cutover assumes no existing budget state needs backfill.
+3. Keep QR and IDPay Code unchanged as agreed, and confirm their paths do not write the barcode budgets owned by Payment.
 
 The [AKS deployment files](https://github.com/pagopa/idpay-deploy-aks/tree/05c6cbd8ad8a6c61d3f178ffccc22a7c0f04cdb6/helm) reference an [external ConfigMap for Payment's validator](https://github.com/pagopa/idpay-deploy-aks/blob/05c6cbd8ad8a6c61d3f178ffccc22a7c0f04cdb6/helm/_global/idpay-payment.yaml#L85-L96). The listed versions are Wallet `v1.13.0`, Payment `v1.27.0` (`de05d3fd7512b7432cf206f50d14e5b7caf76154`), and Calculator `v2.7.0` (`17eb125ce780edba8a872ab0d5df0d966195dec8`). Their source confirms that barcode authorization can use the same budget record. The files do not show what is deployed, how events are routed, which initiatives are active, or whether spending has occurred.
 
@@ -76,13 +76,13 @@ P00 made no code or interface changes.
 
 These fixtures cover supported rule arithmetic, not end-to-end Calculator parity. In particular, exhaustion is derived from the supplied grant and allocation, not a persisted exhaustion flag. GTIN lookup and its boundary errors remain in the existing validation path. Count deltas describe the evaluator result; they do not establish which rejected synchronous attempts Calculator persisted. Preview writes, requested-reward/version checks, reversal and refund counter transitions, and replay/idempotency are not implemented here. Confirm target snapshots, validator settings, and exclusive ownership before activation.
 
-## P03 inactive Wallet initialization contract
+## P03 Wallet initialization contract
 
 Wallet owns eligibility and sends the **original assigned** `beneficiaryBudgetCents` unchanged. After the global cutover, Wallet sends `ONBOARDING_OK` budget initialization only to Payment, with no Calculator fallback. `JOINED` does not initialize a budget.
 
-Payment's global gate, `app.beneficiary-budget.initialization.enabled`, defaults to `false`. There is no per-initiative ownership configuration or configured policy revision. Payment derives the beneficiary type from the initiative's current published policy and rejects initialization if that policy is missing or unsupported.
+Payment initialization is always available; there is no runtime ownership switch, per-initiative ownership configuration, or configured policy revision. Payment derives the beneficiary type from the initiative's current published policy and rejects initialization if that policy is missing or unsupported.
 
-The controller is absent when disabled. The internal operation is `POST /idpay/internal/payment/beneficiary-budgets`, with `Content-Type: application/json`; it adds no per-caller credential. The resource is the beneficiary budget, identified by the initiative and beneficiary fields in the request, independent of the barcode used to spend it. The only other `/idpay/internal` controller found here is test support, gated by `app.test-support.enabled` and documented as test-environment-only. The JSON fields are `initiativeId` and `userId` (nonblank), `familyId` (required and nonblank for households, ignored for individuals), and `beneficiaryBudgetCents` (the initial budget amount as a JSON integer from zero through signed 64-bit max). The first initialization and an identical replay return `204` with no body; a replay does not reset allocation, count or version. Members of one household resolve to the same budget. Payment never derives the initial amount from a rule cap or a wallet balance.
+The internal operation is `POST /idpay/internal/payment/beneficiary-budgets`, with `Content-Type: application/json`; it adds no per-caller credential. The resource is the beneficiary budget, identified by the initiative and beneficiary fields in the request, independent of the barcode used to spend it. It remains a private in-cluster/VPN route. The only other `/idpay/internal` controller found here is test support, gated by `app.test-support.enabled` and documented as test-environment-only. The JSON fields are `initiativeId` and `userId` (nonblank), `familyId` (required and nonblank for households, ignored for individuals), and `beneficiaryBudgetCents` (the initial budget amount as a JSON integer from zero through signed 64-bit max). The first initialization and an identical replay return `204` with no body; a replay does not reset allocation, count or version. Members of one household resolve to the same budget. Payment never derives the initial amount from a rule cap or a wallet balance.
 
 | HTTP status | Error code | Meaning |
 | --- | --- | --- |
@@ -90,14 +90,14 @@ The controller is absent when disabled. The internal operation is `POST /idpay/i
 | 409 | `PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT` | Same beneficiary key with a different initial amount |
 | 503 | `PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE` | Published policy is missing or unsupported |
 
-The deployment repository configures Payment as a `ClusterIP` service and a shared ingress path of `/idpaypayment/(.*)` (`helm/_global/idpay-payment.yaml`); this application route `/idpay/internal/payment/beneficiary-budgets` has no endpoint-specific ingress rule there. Wallet's `PAYMENT_URI` host is supplied through the external `idpay_payment_host` setting (`helm/_global/idpay-wallet.yaml`), and the ingress chart template and actual host value are external. Therefore the checked-in configuration does not establish whether this route is excluded from public ingress or reachable by Wallet over the intended VPN/private network. Verify the live ingress/rewrite, DNS or service destination, network policies and endpoint reachability before enabling it.
+The deployment repository configures Payment as a `ClusterIP` service and a shared ingress path of `/idpaypayment/(.*)` (`helm/_global/idpay-payment.yaml`); this application route `/idpay/internal/payment/beneficiary-budgets` has no endpoint-specific ingress rule there. Wallet's `PAYMENT_URI` host is supplied through the external `idpay_payment_host` setting (`helm/_global/idpay-wallet.yaml`), and the ingress chart template and actual host value are external. Therefore the checked-in configuration does not establish whether this route is excluded from public ingress or reachable by Wallet over the intended VPN/private network. Verify the live ingress/rewrite, DNS or service destination, network policies and endpoint reachability before routing Wallet initialization through it.
 
-Do not cut over until existing balances and in-flight operations are accounted for and Calculator and other paths can no longer write the same budgets. This layer does not migrate records, change other spending paths, or activate deployment.
+The rollout assumes there is no existing beneficiary budget state to migrate. Use downtime to avoid a mixed-version cutover, and coordinate Wallet and all barcode spending paths so Payment is the sole owner after deployment. This layer does not migrate records or activate deployment.
 
-## P04 inactive standard issuance and preview
+## P04 standard issuance and preview
 
-When `app.beneficiary-budget.initialization.enabled` is enabled, standard `BARCODE` issuance and preview use Payment funds for every initiative, with no Calculator fallback. Preview treats only `extendedAuthorization=true` as extended. Payment validates the current published policy and uses its beneficiary type; issuance also requires initiative configuration from that same publication. Missing or unsupported policy fails with `503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE`. Wallet still checks eligibility and supplies `familyId` for household budgets, but neither projected nor initial Wallet balances determine Payment funds. A missing household identity returns `503 PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE`; an uninitialized budget returns `409 PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED`.
+Standard `BARCODE` issuance and preview always use Payment funds for every initiative, with no Calculator fallback. Preview treats only `extendedAuthorization=true` as extended. Payment validates the current published policy and uses its beneficiary type; issuance also requires initiative configuration from that same publication. Missing or unsupported policy fails with `503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE`. Wallet still checks eligibility and supplies `familyId` for household budgets, but neither projected nor initial Wallet balances determine Payment funds. A missing household identity returns `503 PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE`; an uninitialized budget returns `409 PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED`.
 
 The creation and preview DTOs are unchanged. For Payment-funded issuance, v2 persists the selected positive cap up to and including the available balance; when omitted, it persists the available balance. V1 ignores a supplied selection and uses the available balance. A zero available balance rejects standard issuance. Standard expiration selection is unchanged. Both sources of the stored cap use the same evaluator. Preview uses the existing product validation and enrichment, applies any product and count limits in the published initiative policy, evaluates against current funds without changing the stored cap, and neither writes nor locks the budget. It is advisory; one preview does not guarantee the same reward at authorization.
 
-`StandardBarcodeBudgetService` exposes the global standard-barcode gate, verified policy, Wallet eligibility and beneficiary key resolution, and nonlocking budget reads. Resolve policy and eligibility before any future write transaction; do not reuse the advisory balance as a locked authorization snapshot. Authorization, mismatch handling, release activation, and extended-barcode changes are outside P04. Keep the flag disabled until all barcode spend paths support the cutover. QR and IDPay Code are unchanged.
+`StandardBarcodeBudgetService` resolves standard-barcode policy, Wallet eligibility and beneficiary identity, and reads the budget without locking or writing it. Resolve policy and eligibility before any future write transaction; do not reuse the advisory balance as a locked authorization snapshot. Authorization, void/cancellation, and extended-barcode changes are handled by dependent layers and must also use Payment before the coordinated cutover. QR and IDPay Code are unchanged.

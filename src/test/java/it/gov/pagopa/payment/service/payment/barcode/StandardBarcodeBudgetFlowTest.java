@@ -37,7 +37,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -82,7 +81,7 @@ class StandardBarcodeBudgetFlowTest {
         stubIssuanceRule();
         stubPublication(REVISION, null);
         stubBudget(500);
-        var service = creation(true);
+        var service = creation();
 
         var request = new TransactionBarCodeCreationRequest(ID, selected);
         TransactionBarCodeResponse response = v1 ? service.createLegacyTransaction(request, TRX_CHANNEL_BARCODE, USER)
@@ -107,7 +106,7 @@ class StandardBarcodeBudgetFlowTest {
         when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.of(rule));
         stubPublication(REVISION, null);
         stubBudget(500);
-        var response = creation(true)
+        var response = creation()
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, 200L), TRX_CHANNEL_BARCODE, USER);
         assertEquals(200L, response.getVoucherAmountCents());
         assertEquals(500L, response.getResidualBudgetCents());
@@ -120,7 +119,7 @@ class StandardBarcodeBudgetFlowTest {
         stubIssuanceRule();
         stubPublication(REVISION, null);
         stubBudget(available);
-        var service = creation(true);
+        var service = creation();
         var exceptionType = switch (reason) {
             case "INVALID" -> TransactionInvalidException.class;
             case "ABOVE" -> VoucherAmountExceedsBalanceException.class;
@@ -140,7 +139,7 @@ class StandardBarcodeBudgetFlowTest {
         stubEligibleWallet();
         when(budgets.findByKey(KEY)).thenReturn(Optional.of(budget(150)), Optional.of(budget(60)), Optional.of(budget(0)));
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
-        var service = preview(true);
+        var service = preview();
 
         var first = service.previewPayment(ID, CODE, Map.of(), 1_000L);
         assertEquals(SyncTrxStatus.REWARDED, first.getStatus());
@@ -169,7 +168,7 @@ class StandardBarcodeBudgetFlowTest {
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var result = preview(true)
+        var result = preview()
                 .previewPayment(ID, CODE, Map.of("productType", "DIGITAL"), 1_000L);
         assertEquals(70L, result.getRewardCents());
         assertEquals(Map.of("productType", "DIGITAL"), result.getAdditionalProperties());
@@ -185,7 +184,7 @@ class StandardBarcodeBudgetFlowTest {
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var result = preview(true)
+        var result = preview()
                 .previewPayment(ID, CODE, Map.of(), 1_000L);
 
         assertEquals(SyncTrxStatus.REJECTED, result.getStatus());
@@ -195,23 +194,22 @@ class StandardBarcodeBudgetFlowTest {
         verifyNoInteractions(calculator);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void enabledExtendedAndDisabledStandardPreviewStillUseCalculator(boolean extended) {
-        var trx = stubTransaction(extended);
+    @Test
+    void extendedPreviewStillUsesCalculator() {
+        var trx = stubTransaction(true);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().build());
         when(calculator.previewTransaction(trx)).thenReturn(AuthPaymentDTO.builder().rewardCents(33L).build());
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
-        var service = preview(extended);
+        var service = preview();
         assertEquals(33L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
         verifyNoInteractions(policies, budgets);
     }
 
     @Test
-    void enabledCutoverDoesNotYetInterceptExtendedIssuance() {
+    void standardPaymentPathDoesNotChangeExtendedIssuance() {
         when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
-        var result = creation(true)
+        var result = creation()
                 .createExtendedTransaction(new TransactionBarCodeCreationRequest(ID, 123L), TRX_CHANNEL_BARCODE, USER);
         var saved = ArgumentCaptor.forClass(Transaction.class);
         verify(transactionService).generateTrxCodeAndSave(saved.capture(), anyString());
@@ -221,12 +219,12 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
-    void enabledStandardTrafficFailsClosedWithoutAPublishedPolicy() {
+    void standardTrafficFailsClosedWithoutAPublishedPolicy() {
         stubTransaction(false).setExtendedAuthorization(null);
         when(policies.getPublishedPolicy(ID)).thenThrow(new IllegalStateException("Missing or unsupported policy"));
         String code = "PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE";
-        assertPolicyUnavailable(code, () -> preview(true).previewPayment(ID, CODE, Map.of(), 1_000L));
-        assertPolicyUnavailable(code, () -> creation(true)
+        assertPolicyUnavailable(code, () -> preview().previewPayment(ID, CODE, Map.of(), 1_000L));
+        assertPolicyUnavailable(code, () -> creation()
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, rules, wallet, transactionService, calculator);
     }
@@ -236,7 +234,7 @@ class StandardBarcodeBudgetFlowTest {
         stubPublication(REVISION, null);
         when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.empty());
         assertPolicyUnavailable("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE", () ->
-                creation(true).createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
+                creation().createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, wallet, calculator, transactionService);
     }
 
@@ -246,7 +244,7 @@ class StandardBarcodeBudgetFlowTest {
         stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().amountCents(9_999L).build());
         assertCode("PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE", () ->
-                preview(true).previewPayment(ID, CODE, Map.of(), 1_000L));
+                preview().previewPayment(ID, CODE, Map.of(), 1_000L));
         verifyNoInteractions(budgets, calculator);
     }
 
@@ -256,7 +254,7 @@ class StandardBarcodeBudgetFlowTest {
         stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").amountCents(9_999L).build());
         assertCode("PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED", () ->
-                creation(true)
+                creation()
                         .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verify(budgets).findByKey(KEY);
         verifyNoInteractions(transactionService, calculator);
@@ -267,7 +265,7 @@ class StandardBarcodeBudgetFlowTest {
         stubIssuanceRule();
         stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").status("SUSPENDED").build());
-        assertThrows(UserSuspendedException.class, () -> creation(true)
+        assertThrows(UserSuspendedException.class, () -> creation()
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, calculator, transactionService);
     }
@@ -276,21 +274,21 @@ class StandardBarcodeBudgetFlowTest {
         return new CommonAuthServiceImpl(transactions, calculator, audit, wallet, null, null) {};
     }
 
-    private StandardBarcodeBudgetService inputs(boolean enabled, CommonAuthServiceImpl commonAuth) {
-        return new StandardBarcodeBudgetService(new BarcodeBudgetPolicyService(policies, enabled), budgets, commonAuth);
+    private StandardBarcodeBudgetService inputs(CommonAuthServiceImpl commonAuth) {
+        return new StandardBarcodeBudgetService(new BarcodeBudgetPolicyService(policies), budgets, commonAuth);
     }
 
-    private BarCodeCreationServiceImpl creation(boolean enabled) {
+    private BarCodeCreationServiceImpl creation() {
         return new BarCodeCreationServiceImpl(rules, audit, new TransactionMapper(5, 5, "", ""), wallet,
-                transactionService, inputs(enabled, commonAuth()), 5, 14400);
+                transactionService, inputs(commonAuth()), 5, 14400);
     }
 
-    private BarCodeAuthPaymentServiceImpl preview(boolean enabled) {
+    private BarCodeAuthPaymentServiceImpl preview() {
         var commonAuth = commonAuth();
         var validation = new BarCodeAdditionalPropertiesValidationResolver(
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
         return new BarCodeAuthPaymentServiceImpl(null, null, transactions, commonAuth, decrypt, validation,
-                inputs(enabled, commonAuth), audit);
+                inputs(commonAuth), audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {

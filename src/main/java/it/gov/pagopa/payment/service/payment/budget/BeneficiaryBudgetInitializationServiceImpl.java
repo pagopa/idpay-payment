@@ -8,12 +8,10 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "app.beneficiary-budget.initialization.enabled", havingValue = "true")
 public class BeneficiaryBudgetInitializationServiceImpl implements BeneficiaryBudgetInitializationService {
 
     private final BarcodeRewardPolicyRepository policies;
