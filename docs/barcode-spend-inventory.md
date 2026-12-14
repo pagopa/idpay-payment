@@ -78,24 +78,9 @@ These fixtures cover supported rule arithmetic, not end-to-end Calculator parity
 
 ## P03 inactive Wallet initialization contract
 
-Wallet owns eligibility and sends the **original assigned** `beneficiaryBudgetCents` unchanged. For `ONBOARDING_OK`, it must use the same release-versioned ownership manifest as Payment and invoke exactly one owner. Once opted in, a missing or invalid classification is an error, not a Calculator fallback. `JOINED` does not initialize a budget.
+Wallet owns eligibility and sends the **original assigned** `beneficiaryBudgetCents` unchanged. After the global cutover, Wallet sends `ONBOARDING_OK` budget initialization only to Payment, with no Calculator fallback. `JOINED` does not initialize a budget.
 
-The ownership contract is `app.bar-code.budget-ownership` (`enabled` defaults to `false`; `initiatives` defaults to empty). For example, using placeholder IDs only:
-
-```yaml
-app:
-  bar-code:
-    budget-ownership:
-      enabled: false
-      initiatives:
-        "[payment-example]":
-          owner: PAYMENT
-          policy-update-date: "2026-11-30T09:00:00Z"
-        "[calculator-example]":
-          owner: CALCULATOR
-```
-
-Enabled manifests require explicit classifications. `PAYMENT` requires the exact published Mongo `updateDate` (UTC ISO-8601 timestamp); `CALCULATOR` does not take a policy update date. Payment matches the snapshot `(initiativeId, updateDate)` and takes beneficiary type from that policy before it starts the repository write. Keep the shared manifest in version control and align both services from the same release source; manage caller credentials separately.
+Payment's global gate, `app.bar-code.budget-ownership.enabled`, defaults to `false`. There is no per-initiative ownership configuration or configured policy revision. Payment derives the beneficiary type from the initiative's current published policy and rejects initialization if that policy is missing or unsupported.
 
 The controller is absent when disabled. The internal-only operation is `POST /idpay/internal/payment/bar-code/budgets/initialize`, with `Content-Type: application/json` and `X-Wallet-Budget-Token`. The JSON fields are `initiativeId` and `userId` (nonblank), `familyId` (required and nonblank for households, ignored for individuals), and `beneficiaryBudgetCents` (the initial budget amount as a JSON integer from zero through signed 64-bit max). The first initialization and an identical replay return `204` with no body; a replay does not reset allocation, count or version. Members of one household resolve to the same budget. Payment never derives the initial amount from a rule cap or a wallet balance.
 
@@ -103,9 +88,7 @@ The controller is absent when disabled. The internal-only operation is `POST /id
 | --- | --- | --- |
 | 400 | `PAYMENT_INVALID_REQUEST` | Invalid body or required field |
 | 403 | `PAYMENT_BARCODE_BUDGET_CALLER_FORBIDDEN` | Missing or invalid Wallet credential on a valid request |
-| 403 | `PAYMENT_BARCODE_BUDGET_NOT_OWNED` | Initiative explicitly belongs to Calculator |
-| 409 | `PAYMENT_BARCODE_BUDGET_OWNER_UNKNOWN` | Initiative is not classified |
 | 409 | `PAYMENT_BARCODE_BUDGET_INITIAL_AMOUNT_CONFLICT` | Same beneficiary key with a different initial amount |
-| 503 | `PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE` | Published policy is missing, unsupported or no longer matches the configured snapshot |
+| 503 | `PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE` | Published policy is missing or unsupported |
 
-Before enabling, provision a dedicated Wallet-only token from at least 32 random bytes (base64url unpadded) in Wallet and in Payment's `app.bar-code.budget-initialization.wallet-token` secret property. Payment will not start the enabled endpoint without a token of the required format. Restrict the route to authenticated Wallet traffic on private TLS ingress or the service mesh; exclude it from public gateways, and redact the credential from request logging and tracing. The internal URI alone grants no access. This repository does not establish release ingress restrictions, deployed Wallet identity, the completeness of the ownership catalog or exclusive-writer evidence: verify those gates before activation. Extended barcode behavior, other spend paths and deployment configuration are unchanged.
+Before enabling, provision a dedicated Wallet-only token from at least 32 random bytes (base64url unpadded) in Wallet and in Payment's `app.bar-code.budget-initialization.wallet-token` secret property. Payment will not start the enabled endpoint without a token of the required format. Restrict the route to authenticated Wallet traffic on private TLS ingress or the service mesh; exclude it from public gateways, and redact the credential from request logging and tracing. The internal URI alone grants no access. Do not cut over until existing balances and in-flight operations are accounted for and Calculator and other paths can no longer write the same budgets. This layer does not migrate records, change other spending paths, or activate deployment.

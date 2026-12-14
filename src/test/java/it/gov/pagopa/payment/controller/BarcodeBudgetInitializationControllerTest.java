@@ -43,9 +43,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class},
         properties = {
         "app.bar-code.budget-ownership.enabled=true",
-        "app.bar-code.budget-ownership.initiatives.payment-demo.owner=PAYMENT",
-        "app.bar-code.budget-ownership.initiatives.payment-demo.policy-update-date=2026-11-30T09:00:00Z",
-        "app.bar-code.budget-ownership.initiatives.calculator-demo.owner=CALCULATOR",
         "app.bar-code.budget-initialization.wallet-token=" + BarcodeBudgetInitializationControllerTest.TEST_TOKEN
 })
 @AutoConfigureMockMvc(addFilters = false)
@@ -118,24 +115,15 @@ class BarcodeBudgetInitializationControllerTest {
     }
 
     @Test
-    void rejectsCalculatorAndUnknownInitiativesWithoutLookingUpPolicy() throws Exception {
-        mockMvc.perform(request(body("calculator-demo", "user", "null", "42")))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_NOT_OWNED"));
-        mockMvc.perform(request(body("unknown-demo", "user", "null", "42")))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_OWNER_UNKNOWN"));
-
-        verifyNoInteractions(policies, budgets);
+    void initializesUsingTheCurrentPublishedPolicyWithoutInitiativeConfiguration() throws Exception {
+        publishedPolicy(BeneficiaryType.PF, PUBLISHED.plusMillis(1));
+        mockMvc.perform(request(body("payment-demo", "user", "null", "42")))
+                .andExpect(status().isNoContent());
+        verify(budgets).initialize(new BeneficiaryBudgetKey("payment-demo", BeneficiaryType.PF, "user"), 42);
     }
 
     @Test
-    void rejectsDriftedOrUnavailablePolicy() throws Exception {
-        publishedPolicy(BeneficiaryType.PF, PUBLISHED.plusMillis(1));
-        mockMvc.perform(request(body("payment-demo", "user", "null", "42")))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE"));
-
+    void rejectsUnavailablePolicyWithoutWritingTheBudget() throws Exception {
         when(policies.getPublishedPolicy("payment-demo")).thenThrow(new IllegalStateException("Missing policy"));
         mockMvc.perform(request(body("payment-demo", "user", "null", "42")))
                 .andExpect(status().isServiceUnavailable())
