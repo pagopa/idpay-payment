@@ -2,7 +2,9 @@ package it.gov.pagopa.payment.service.payment.barcode;
 
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.common.web.exception.ErrorManager;
+import it.gov.pagopa.common.web.exception.ServiceExceptionHandler;
 import it.gov.pagopa.payment.configuration.BarCodeAdditionalPropertiesValidationProperties;
+import it.gov.pagopa.payment.configuration.ServiceExceptionConfig;
 import it.gov.pagopa.payment.connector.decrypt.DecryptRestConnector;
 import it.gov.pagopa.payment.connector.event.trx.TransactionNotifierService;
 import it.gov.pagopa.payment.connector.rest.merchant.MerchantConnector;
@@ -11,7 +13,7 @@ import it.gov.pagopa.payment.connector.rest.register.dto.ProductDTO;
 import it.gov.pagopa.payment.connector.rest.reward.RewardCalculatorConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.WalletConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
-import it.gov.pagopa.payment.controller.payment.BarcodeBudgetInitializationControllerImpl;
+import it.gov.pagopa.payment.controller.payment.BeneficiaryBudgetInitializationControllerImpl;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.DecryptCfDTO;
 import it.gov.pagopa.payment.dto.Reward;
@@ -22,6 +24,7 @@ import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.exception.custom.TransactionRejectedException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
@@ -41,6 +44,7 @@ import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.messagescheduler.AuthorizationTimeoutSchedulerServiceImpl;
 import it.gov.pagopa.payment.service.payment.PaymentCheckService;
 import it.gov.pagopa.payment.service.payment.TransactionServiceImpl;
+import it.gov.pagopa.payment.service.payment.budget.BeneficiaryBudgetInitializationServiceImpl;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredServiceImpl;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesValidationResolver;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesValidationType;
@@ -132,7 +136,7 @@ class BarcodeRewardIntegrationPostgresTest {
     private final TransactionNotifierService notifier = mock(TransactionNotifierService.class);
     private final AuthorizationTimeoutSchedulerServiceImpl scheduler = mock(AuthorizationTimeoutSchedulerServiceImpl.class);
     private final TransactionMapper mapper = new TransactionMapper(5, 5, "", "");
-    private MockMvc walletBudgetInitializer;
+    private MockMvc beneficiaryBudgetInitializer;
     private Commands owned;
 
     @BeforeEach
@@ -141,9 +145,13 @@ class BarcodeRewardIntegrationPostgresTest {
         jdbc.update("DELETE FROM " + SCHEMA + "transaction");
         jdbc.update("DELETE FROM " + SCHEMA + "beneficiary_budget");
         var cutoverPolicy = new BarcodeBudgetPolicyService(policies, true);
-        var initializer = new BarcodeBudgetInitializationServiceImpl(cutoverPolicy, budgets);
-        walletBudgetInitializer = MockMvcBuilders.standaloneSetup(new BarcodeBudgetInitializationControllerImpl(initializer))
-                .setControllerAdvice(new ErrorManager(null)).build();
+        var initializer = new BeneficiaryBudgetInitializationServiceImpl(policies, budgets);
+        var errorManager = new ErrorManager(null);
+        beneficiaryBudgetInitializer = MockMvcBuilders.standaloneSetup(
+                        new BeneficiaryBudgetInitializationControllerImpl(initializer))
+                .setControllerAdvice(errorManager,
+                        new ServiceExceptionHandler(errorManager, new ServiceExceptionConfig().serviceExceptionMapper()))
+                .build();
         owned = commands(cutoverPolicy);
     }
 
@@ -239,10 +247,10 @@ class BarcodeRewardIntegrationPostgresTest {
 
         when(policies.getPublishedPolicy(scenario.id())).thenThrow(new IllegalStateException("No published rule"));
         initializeBudget(scenario).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE"));
-        assertCode("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE", () -> issue(owned, scenario));
-        assertCode("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE", () -> preview(scenario, barcode));
-        assertCode("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE", () -> authorize(owned, scenario, barcode));
+                .andExpect(jsonPath("$.code").value("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE"));
+        assertPolicyUnavailable(() -> issue(owned, scenario));
+        assertPolicyUnavailable(() -> preview(scenario, barcode));
+        assertPolicyUnavailable(() -> authorize(owned, scenario, barcode));
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(barcode));
         assertEquals(SyncTrxStatus.CREATED, payments.findById(barcode.getId()).orElseThrow().getStatus());
         assertTrue(allocation(barcode).isEmpty());
@@ -312,7 +320,7 @@ class BarcodeRewardIntegrationPostgresTest {
 
     private ResultActions initializeBudget(PolicyCase scenario) throws Exception {
         String family = scenario.family() == null ? "null" : "\"%s\"".formatted(scenario.family());
-        return walletBudgetInitializer.perform(post("/idpay/internal/payment/beneficiary-budgets")
+        return beneficiaryBudgetInitializer.perform(post("/idpay/internal/payment/beneficiary-budgets")
                 .contentType(APPLICATION_JSON).content("""
                         {"initiativeId":"%s","userId":"%s","familyId":%s,"beneficiaryBudgetCents":%d}
                         """.formatted(scenario.id(), ONBOARDED_USER, family, INITIAL_AMOUNT_CENTS)));
@@ -402,6 +410,11 @@ class BarcodeRewardIntegrationPostgresTest {
 
     private static void assertCode(String code, Executable command) {
         assertEquals(code, assertThrows(ClientExceptionWithBody.class, command).getCode());
+    }
+
+    private static void assertPolicyUnavailable(Executable command) {
+        var exception = assertThrows(BeneficiaryBudgetPolicyUnavailableException.class, command);
+        assertEquals("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE", exception.getCode());
     }
 
     private record Commands(BarCodeCreationServiceImpl creation, BarCodeAuthPaymentServiceImpl auth,
