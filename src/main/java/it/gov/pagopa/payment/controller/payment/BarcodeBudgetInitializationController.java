@@ -7,9 +7,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 
-@RequestMapping("/idpay/internal/payment/bar-code/budgets")
+@RequestMapping("/idpay/internal/payment/beneficiary-budgets")
 public interface BarcodeBudgetInitializationController {
 
-    @PostMapping("/initialize")
+    @PostMapping
     ResponseEntity<Void> initialize(@Valid @RequestBody BarcodeBudgetInitializationRequest request);
 }

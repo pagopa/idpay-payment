@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({AppConfigurationProperties.class, BarcodeBudgetInitializationServiceImpl.class, PaymentErrorManagerConfig.class})
 class BarcodeBudgetInitializationControllerTest {
 
-    static final String ENDPOINT = "/idpay/internal/payment/bar-code/budgets/initialize";
+    static final String ENDPOINT = "/idpay/internal/payment/beneficiary-budgets";
     private static final Instant PUBLISHED = Instant.parse("2026-11-30T09:00:00Z");
 
     @Autowired
