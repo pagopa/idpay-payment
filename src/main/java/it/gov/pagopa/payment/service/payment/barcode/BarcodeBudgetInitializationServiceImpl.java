@@ -27,7 +27,7 @@ public class BarcodeBudgetInitializationServiceImpl implements BarcodeBudgetInit
 
     @Override
     @PerformanceLog("INITIALIZE_BARCODE_BUDGET")
-    public void initialize(String initiativeId, String userId, String familyId, long beneficiaryBudgetCents) {
+    public void initialize(String initiativeId, String userId, String familyId, long initialAmountCents) {
         var initiative = ownership.initiatives().get(initiativeId);
         if (initiative == null) {
             throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_OWNER_UNKNOWN",
@@ -53,9 +53,9 @@ public class BarcodeBudgetInitializationServiceImpl implements BarcodeBudgetInit
             throw new ClientExceptionWithBody(HttpStatus.BAD_REQUEST, PAYMENT_INVALID_REQUEST, e.getMessage());
         }
         try {
-            budgets.initialize(key, beneficiaryBudgetCents);
+            budgets.initialize(key, initialAmountCents);
         } catch (BeneficiaryBudgetAmountConflictException e) {
-            throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_GRANT_CONFLICT", e.getMessage());
+            throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_INITIAL_AMOUNT_CONFLICT", e.getMessage());
         }
     }
 

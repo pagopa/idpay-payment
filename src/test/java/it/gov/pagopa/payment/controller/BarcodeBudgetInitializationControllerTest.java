@@ -64,7 +64,7 @@ class BarcodeBudgetInitializationControllerTest {
     private BeneficiaryBudgetRepository budgets;
 
     @Test
-    void initializesAndReplaysOriginalHouseholdGrantAcrossFamilyMembers() throws Exception {
+    void initializesAndReplaysHouseholdInitialAmountAcrossFamilyMembers() throws Exception {
         publishedPolicy(BeneficiaryType.NF, PUBLISHED);
 
         mockMvc.perform(request(body("payment-demo", "user-a", "\"family\"", "4201")))
@@ -83,7 +83,7 @@ class BarcodeBudgetInitializationControllerTest {
     }
 
     @Test
-    void resolvesIndividualAndPreservesZeroGrant() throws Exception {
+    void resolvesIndividualAndPreservesZeroInitialAmount() throws Exception {
         publishedPolicy(BeneficiaryType.PF, PUBLISHED);
 
         mockMvc.perform(request(body("payment-demo", "user", "null", "0")))
@@ -93,14 +93,14 @@ class BarcodeBudgetInitializationControllerTest {
     }
 
     @Test
-    void returnsExplicitConflictForDifferentGrant() throws Exception {
+    void returnsExplicitConflictForDifferentInitialAmount() throws Exception {
         publishedPolicy(BeneficiaryType.PF, PUBLISHED);
         var key = new BeneficiaryBudgetKey("payment-demo", BeneficiaryType.PF, "user");
         doThrow(new BeneficiaryBudgetAmountConflictException()).when(budgets).initialize(key, 43);
 
         mockMvc.perform(request(body("payment-demo", "user", "null", "43")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_GRANT_CONFLICT"));
+                .andExpect(jsonPath("$.code").value("PAYMENT_BARCODE_BUDGET_INITIAL_AMOUNT_CONFLICT"));
     }
 
     @Test
@@ -144,7 +144,7 @@ class BarcodeBudgetInitializationControllerTest {
     }
 
     @Test
-    void rejectsHouseholdGrantWithoutFamilyRatherThanFallingBackToUser() throws Exception {
+    void rejectsHouseholdInitializationWithoutFamilyRatherThanFallingBackToUser() throws Exception {
         publishedPolicy(BeneficiaryType.NF, PUBLISHED);
         mockMvc.perform(request(body("payment-demo", "user", "null", "42")))
                 .andExpect(status().isBadRequest())
@@ -154,8 +154,8 @@ class BarcodeBudgetInitializationControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"-1", "null", "42.9", "\"42\"", "9223372036854775808"})
-    void rejectsInvalidGrantWithoutPolicyLookup(String grant) throws Exception {
-        mockMvc.perform(request(body("payment-demo", "user", "null", grant)))
+    void rejectsInvalidInitialAmountWithoutPolicyLookup(String initialAmountCents) throws Exception {
+        mockMvc.perform(request(body("payment-demo", "user", "null", initialAmountCents)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("PAYMENT_INVALID_REQUEST"));
         verifyNoInteractions(policies, budgets);
@@ -180,9 +180,9 @@ class BarcodeBudgetInitializationControllerTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
-    private static String body(String initiativeId, String userId, String familyId, String grant) {
+    private static String body(String initiativeId, String userId, String familyId, String initialAmountCents) {
         return """
                 {"initiativeId":"%s","userId":"%s","familyId":%s,"beneficiaryBudgetCents":%s}
-                """.formatted(initiativeId, userId, familyId, grant);
+                """.formatted(initiativeId, userId, familyId, initialAmountCents);
     }
 }
