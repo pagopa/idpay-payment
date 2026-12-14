@@ -406,9 +406,9 @@ class BarcodeRewardIntegrationPostgresTest {
         publish(scenario);
         var extended = issueExtended(owned, scenario, scenario.user(), 70L);
         when(policies.getPublishedPolicy(scenario.id())).thenThrow(new IllegalStateException("No published rule"));
-        assertCode("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE", () ->
+        assertPolicyUnavailable(() ->
                 owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L));
-        assertCode("PAYMENT_BARCODE_BUDGET_POLICY_UNAVAILABLE", () -> authorize(owned, scenario, extended));
+        assertPolicyUnavailable(() -> authorize(owned, scenario, extended));
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(extended));
         verifyNoInteractions(calculator, scheduler, notifier);
     }
