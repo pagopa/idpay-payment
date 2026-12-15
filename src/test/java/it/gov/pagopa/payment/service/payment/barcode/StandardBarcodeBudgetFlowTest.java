@@ -80,7 +80,6 @@ class StandardBarcodeBudgetFlowTest {
             "false, 200, 200, 15", "true, 501, 500, 5"}, nullValues = "null")
     void issuesUnifiedVoucherUsingPaymentFunds(boolean v1, Long selected, long cap, int minutes) {
         stubIssuanceRule();
-        stubPublication(REVISION, null);
         stubBudget(500);
         var service = creation();
 
@@ -97,15 +96,16 @@ class StandardBarcodeBudgetFlowTest {
         assertEquals(minutes * 60L, response.getTrxExpirationSeconds());
         verify(budgets).findByKey(KEY);
         verifyNoMoreInteractions(budgets);
-        verifyNoInteractions(calculator);
+        verify(rules).findById(ID);
+        verify(rules, never()).findPublishedRule(anyString(), any(Instant.class));
+        verifyNoInteractions(policies, calculator);
     }
 
     @Test
     void selectedCapDoesNotRequireDynamicVoucherConfigurationOrChangeDefaultExpiry() {
         var rule = issuanceRule();
         rule.getInitiativeConfig().setDynamicVoucherEnabled(false);
-        when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.of(rule));
-        stubPublication(REVISION, null);
+        when(rules.findById(ID)).thenReturn(Optional.of(rule));
         stubBudget(500);
         var response = creation()
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, 200L), TRX_CHANNEL_BARCODE, USER);
@@ -118,7 +118,6 @@ class StandardBarcodeBudgetFlowTest {
     @CsvSource({"0, 500, INVALID", "-1, 500, INVALID", "501, 500, ABOVE", "1, 0, EXHAUSTED"})
     void invalidSelectionsAndExhaustionDoNotIssue(long requested, long available, String reason) {
         stubIssuanceRule();
-        stubPublication(REVISION, null);
         stubBudget(available);
         var service = creation();
         var exceptionType = switch (reason) {
@@ -221,36 +220,35 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
-    void standardTrafficFailsClosedWithoutAPublishedPolicy() {
+    void previewFailsClosedWithoutAPublishedPolicy() {
         stubTransaction(false).setExtendedAuthorization(null);
         when(policies.getPublishedPolicy(ID)).thenThrow(new IllegalStateException("Missing or unsupported policy"));
         String code = "PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE";
         assertPolicyUnavailable(code, () -> preview().previewPayment(ID, CODE, Map.of(), 1_000L));
-        assertPolicyUnavailable(code, () -> creation()
-                .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, rules, wallet, transactionService, calculator);
     }
 
     @Test
-    void issuanceCannotMixPublishedPolicyAndConfigurationRevisions() {
-        stubPublication(REVISION, null);
-        when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.empty());
+    void issuanceFailsClosedWhenBeneficiaryTypeIsMissing() {
+        var rule = issuanceRule();
+        rule.getInitiativeConfig().setBeneficiaryType(null);
+        when(rules.findById(ID)).thenReturn(Optional.of(rule));
         assertPolicyUnavailable("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE", () ->
                 creation().createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
-        verifyNoInteractions(budgets, wallet, calculator, transactionService);
+        verifyNoInteractions(policies, budgets, wallet, calculator, transactionService);
     }
 
     @Test
-    void issuanceChecksInitiativeValidityFromThePublishedPolicySnapshot() {
+    void issuanceChecksInitiativeValidityFromTheInitiativeConfig() {
         var rule = issuanceRule();
         rule.getInitiativeConfig().setStartDate(LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1));
-        when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.of(rule));
-        stubPublication(REVISION, null);
+        when(rules.findById(ID)).thenReturn(Optional.of(rule));
 
         assertThrows(InitiativeInvalidException.class, () -> creation()
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
 
-        verifyNoInteractions(budgets, wallet, calculator, transactionService);
+        verify(rules).findById(ID);
+        verifyNoInteractions(policies, budgets, wallet, calculator, transactionService);
     }
 
     @Test
@@ -266,7 +264,6 @@ class StandardBarcodeBudgetFlowTest {
     @Test
     void missingPaymentBudgetDoesNotFallBackToWalletFunds() {
         stubIssuanceRule();
-        stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").amountCents(9_999L).build());
         assertCode("PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED", () ->
                 creation()
@@ -278,7 +275,6 @@ class StandardBarcodeBudgetFlowTest {
     @Test
     void walletEligibilityStillAppliesBeforeTheBudgetRead() {
         stubIssuanceRule();
-        stubPublication(REVISION, null);
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").status("SUSPENDED").build());
         assertThrows(UserSuspendedException.class, () -> creation()
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
@@ -312,13 +308,15 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     private void stubIssuanceRule() {
-        when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.of(issuanceRule()));
+        when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
     }
 
     private RewardRule issuanceRule() {
         LocalDate today = LocalDate.now(ZoneId.of("Europe/Rome"));
         return RewardRule.builder().id(ID)
-                .initiativeConfig(InitiativeConfig.builder().initiativeName("Initiative").initiativeRewardType(InitiativeRewardType.DISCOUNT)
+                .initiativeConfig(InitiativeConfig.builder().initiativeId(ID).initiativeName("Initiative")
+                        .initiativeRewardType(InitiativeRewardType.DISCOUNT)
+                        .beneficiaryType(NF)
                         .startDate(today.minusDays(1)).endDate(today.plusDays(1)).dynamicVoucherEnabled(true)
                         .authorizationExpirationMinutes(15).build()).build();
     }

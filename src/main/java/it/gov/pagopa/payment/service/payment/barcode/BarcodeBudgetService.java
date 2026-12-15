@@ -4,6 +4,7 @@ import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
@@ -31,9 +32,17 @@ class BarcodeBudgetService {
 
     BeneficiaryBudgetKey resolveEligibleKey(BarcodeRewardPolicy policy, String userId) {
         String initiativeId = policy.snapshotId().initiativeId();
+        return resolveEligibleKey(initiativeId, policy.beneficiaryType(), userId);
+    }
+
+    BeneficiaryBudgetKey resolveEligibleKey(String initiativeId, BeneficiaryType beneficiaryType, String userId) {
+        if (beneficiaryType == null) {
+            throw BarcodeBudgetPolicyService.policyUnavailable(
+                    new IllegalArgumentException("beneficiaryType is required"));
+        }
         var wallet = commonAuth.checkWalletStatusAndReturn(initiativeId, userId);
         try {
-            return BeneficiaryBudgetKey.resolve(initiativeId, policy.beneficiaryType(), userId, wallet.getFamilyId());
+            return BeneficiaryBudgetKey.resolve(initiativeId, beneficiaryType, userId, wallet.getFamilyId());
         } catch (IllegalArgumentException e) {
             throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE",
                     "Cannot resolve beneficiary identity for the initiative budget", e);

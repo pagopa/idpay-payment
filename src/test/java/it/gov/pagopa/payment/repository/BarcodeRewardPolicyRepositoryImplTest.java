@@ -64,7 +64,9 @@ class BarcodeRewardPolicyRepositoryImplTest {
         assertEquals(new BarcodeRewardPolicy(new SnapshotId(INITIATIVE_ID, UPDATE_DATE), NF,
                 new BigDecimal("30.1250"), Map.of("type-a", 3000L, "type-b", 7000L),
                 new CountRange(2L, true, 5L, false)), policies.getPublishedPolicy(INITIATIVE_ID));
-        assertEquals("Fixture", legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig().getInitiativeName());
+        var initiative = legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig();
+        assertEquals("Fixture", initiative.getInitiativeName());
+        assertEquals(NF, initiative.getBeneficiaryType());
         assertEquals("Fixture", legacyRules.findPublishedRule(INITIATIVE_ID, UPDATE_DATE)
                 .orElseThrow().getInitiativeConfig().getInitiativeName());
 

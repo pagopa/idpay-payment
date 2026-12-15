@@ -8,7 +8,6 @@ import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
-import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
@@ -18,8 +17,9 @@ import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Vouc
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.convert.ConversionException;
+import org.springframework.data.mapping.MappingException;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -82,10 +82,13 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
         try {
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
-            BarcodeRewardPolicy policy = barcodeBudgetService.requirePolicy(initiativeId);
-            InitiativeConfig initiative = checkPublishedInitiative(policy, today);
+            InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
+            if (!initiativeId.equals(initiative.getInitiativeId())) {
+                throw BarcodeBudgetPolicyService.policyUnavailable(
+                        new IllegalArgumentException("initiativeConfig must match the requested initiative"));
+            }
 
-            var key = barcodeBudgetService.resolveEligibleKey(policy, userId);
+            var key = barcodeBudgetService.resolveEligibleKey(initiativeId, initiative.getBeneficiaryType(), userId);
             Budget budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
             if (budget.availableCents() == 0) {
                 throw budgetExhausted(initiativeId);
@@ -205,24 +208,18 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     }
 
 
-    @Nullable
     private InitiativeConfig checkInitiative(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, LocalDate today) {
-        InitiativeConfig initiative = rewardRuleRepository.findById(trxBarCodeCreationRequest.getInitiativeId())
-                .map(RewardRule::getInitiativeConfig)
-                .orElse(null);
+        InitiativeConfig initiative;
+        try {
+            initiative = rewardRuleRepository.findById(trxBarCodeCreationRequest.getInitiativeId())
+                    .map(RewardRule::getInitiativeConfig)
+                    .orElse(null);
+        } catch (ConversionException | MappingException e) {
+            throw BarcodeBudgetPolicyService.policyUnavailable(e);
+        }
 
         checkInitiativeType(trxBarCodeCreationRequest.getInitiativeId(), initiative, getFlow());
 
-        checkInitiativeValidPeriod(today, initiative, getFlow());
-        return initiative;
-    }
-
-    private InitiativeConfig checkPublishedInitiative(BarcodeRewardPolicy policy, LocalDate today) {
-        var snapshot = policy.snapshotId();
-        InitiativeConfig initiative = rewardRuleRepository.findPublishedRule(snapshot.initiativeId(), snapshot.updateDate())
-                .map(RewardRule::getInitiativeConfig)
-                .orElseThrow(() -> BarcodeBudgetPolicyService.policyUnavailable(null));
-        checkInitiativeType(snapshot.initiativeId(), initiative, getFlow());
         checkInitiativeValidPeriod(today, initiative, getFlow());
         return initiative;
     }
