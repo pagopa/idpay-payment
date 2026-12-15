@@ -80,7 +80,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
 
         Map<String, String> enriched = validateAdditionalProperties(
                 transaction, additionalProperties, BarCodeAdditionalPropertiesOperation.PREVIEW);
-        final AuthPaymentDTO preview = previewWithPaymentBudget(transaction, amountCents, enriched.get(PRODUCT_TYPE_KEY));
+        final AuthPaymentDTO preview = evaluatePreview(transaction, amountCents, enriched.get(PRODUCT_TYPE_KEY));
 
         final long rewardCents = Objects.requireNonNullElse(preview.getRewardCents(), 0L);
         final long residualAmountCents = amountCents - rewardCents;
@@ -101,7 +101,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                 .build();
     }
 
-    private AuthPaymentDTO previewWithPaymentBudget(Transaction transaction, long amountCents, String productType) {
+    private AuthPaymentDTO evaluatePreview(Transaction transaction, long amountCents, String productType) {
         commonAuthService.checkNotAllowPreviewOperation(transaction);
         var policy = barcodeBudgetService.requirePolicy(transaction.getInitiativeId());
         var wallet = commonAuthService.checkWalletStatusAndReturn(transaction.getInitiativeId(), transaction.getUserId());
