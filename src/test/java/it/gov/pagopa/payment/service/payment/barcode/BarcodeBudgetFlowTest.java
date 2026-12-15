@@ -279,9 +279,10 @@ class BarcodeBudgetFlowTest {
         rule.getInitiativeConfig().setStartDate(LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1));
         when(rules.findById(ID)).thenReturn(Optional.of(rule));
 
+        var request = new TransactionBarCodeCreationRequest(ID, null);
         var service = creation();
         assertThrows(InitiativeInvalidException.class, () -> service
-                .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
+                .createTransaction(request, TRX_CHANNEL_BARCODE, USER));
 
         verify(rules).findById(ID);
         verifyNoInteractions(policies, budgets, wallet, calculator, transactionService);
@@ -312,9 +313,10 @@ class BarcodeBudgetFlowTest {
     void walletEligibilityStillAppliesBeforeTheBudgetRead() {
         stubIssuanceRule();
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").status("SUSPENDED").build());
+        var request = new TransactionBarCodeCreationRequest(ID, null);
         var service = creation();
         assertThrows(UserSuspendedException.class, () -> service
-                .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
+                .createTransaction(request, TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, calculator, transactionService);
     }
 
