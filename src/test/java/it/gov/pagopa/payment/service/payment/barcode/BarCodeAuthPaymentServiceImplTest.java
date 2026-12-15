@@ -187,6 +187,8 @@ class BarCodeAuthPaymentServiceImplTest {
         assertNotNull(result);
         assertEquals(additionalProperties, result.getAdditionalProperties());
         assertEquals(9_000L, result.getRewardCents());
+        verify(commonAuthServiceMock).checkWalletStatusAndReturn(initiativeId, USER_ID);
+        verify(barcodeBudgetService).resolveBudgetKey(any(BarcodeRewardPolicy.class), eq(USER_ID), eq("FAMILY"));
         verify(commonAuthServiceMock, never()).previewPayment(any(), any());
     }
 
@@ -239,8 +241,10 @@ class BarCodeAuthPaymentServiceImplTest {
         var policy = new BarcodeRewardPolicy(
                 new BarcodeRewardPolicy.SnapshotId(initiativeId, Instant.parse("2026-11-30T09:00:00Z")),
                 BeneficiaryBudgetKey.BeneficiaryType.PF, BigDecimal.TEN, null, null);
+        var wallet = WalletDTO.builder().familyId("FAMILY").build();
         when(barcodeBudgetService.requirePolicy(initiativeId)).thenReturn(policy);
-        when(barcodeBudgetService.resolveEligibleKey(policy, USER_ID)).thenReturn(key);
+        when(commonAuthServiceMock.checkWalletStatusAndReturn(initiativeId, USER_ID)).thenReturn(wallet);
+        when(barcodeBudgetService.resolveBudgetKey(policy, USER_ID, wallet.getFamilyId())).thenReturn(key);
         when(barcodeBudgetService.readBudget(key)).thenReturn(new BeneficiaryBudget(key, 1_000_000L, 0L, 0L, 0L));
     }
 }

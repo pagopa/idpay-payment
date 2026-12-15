@@ -98,6 +98,7 @@ class StandardBarcodeBudgetFlowTest {
         verifyNoMoreInteractions(budgets);
         verify(rules).findById(ID);
         verify(rules, never()).findPublishedRule(anyString(), any(Instant.class));
+        verify(wallet).getWallet(ID, USER);
         verifyNoInteractions(policies, calculator);
     }
 
@@ -285,13 +286,14 @@ class StandardBarcodeBudgetFlowTest {
         return new CommonAuthServiceImpl(transactions, calculator, audit, wallet, null, null) {};
     }
 
-    private BarcodeBudgetService inputs(CommonAuthServiceImpl commonAuth) {
-        return new BarcodeBudgetService(new BarcodeBudgetPolicyService(policies), budgets, commonAuth);
+    private BarcodeBudgetService inputs() {
+        return new BarcodeBudgetService(new BarcodeBudgetPolicyService(policies), budgets);
     }
 
     private BarCodeCreationServiceImpl creation() {
+        var commonAuth = commonAuth();
         return new BarCodeCreationServiceImpl(rules, audit, new TransactionMapper(5, 5, "", ""),
-                transactionService, inputs(commonAuth()), 5, 14400);
+                transactionService, commonAuth, inputs(), 5, 14400);
     }
 
     private BarCodeAuthPaymentServiceImpl preview() {
@@ -299,7 +301,7 @@ class StandardBarcodeBudgetFlowTest {
         var validation = new BarCodeAdditionalPropertiesValidationResolver(
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
         return new BarCodeAuthPaymentServiceImpl(null, null, transactions, commonAuth, decrypt, validation,
-                inputs(commonAuth), audit);
+                inputs(), audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {

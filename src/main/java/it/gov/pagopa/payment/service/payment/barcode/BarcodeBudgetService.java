@@ -7,7 +7,6 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
-import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,7 +19,6 @@ class BarcodeBudgetService {
 
     private final BarcodeBudgetPolicyService policies;
     private final BeneficiaryBudgetRepository budgets;
-    private final CommonAuthServiceImpl commonAuth;
 
     boolean appliesTo(String channel) {
         return TRX_CHANNEL_BARCODE.equals(channel);
@@ -30,23 +28,28 @@ class BarcodeBudgetService {
         return policies.requirePaymentPolicy(initiativeId);
     }
 
-    BeneficiaryBudgetKey resolveEligibleKey(BarcodeRewardPolicy policy, String userId) {
+    BeneficiaryBudgetKey resolveBudgetKey(BarcodeRewardPolicy policy, String userId, String familyId) {
         String initiativeId = policy.snapshotId().initiativeId();
-        return resolveEligibleKey(initiativeId, policy.beneficiaryType(), userId);
+        return resolveBudgetKey(initiativeId, policy.beneficiaryType(), userId, familyId);
     }
 
-    BeneficiaryBudgetKey resolveEligibleKey(String initiativeId, BeneficiaryType beneficiaryType, String userId) {
-        if (beneficiaryType == null) {
-            throw BarcodeBudgetPolicyService.policyUnavailable(
-                    new IllegalArgumentException("beneficiaryType is required"));
-        }
-        var wallet = commonAuth.checkWalletStatusAndReturn(initiativeId, userId);
+    BeneficiaryBudgetKey resolveBudgetKey(
+            String initiativeId, BeneficiaryType beneficiaryType, String userId, String familyId) {
+        requireBeneficiaryType(beneficiaryType);
         try {
-            return BeneficiaryBudgetKey.resolve(initiativeId, beneficiaryType, userId, wallet.getFamilyId());
+            return BeneficiaryBudgetKey.resolve(initiativeId, beneficiaryType, userId, familyId);
         } catch (IllegalArgumentException e) {
             throw new ClientExceptionWithBody(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_BARCODE_BUDGET_BENEFICIARY_UNAVAILABLE",
                     "Cannot resolve beneficiary identity for the initiative budget", e);
         }
+    }
+
+    static BeneficiaryType requireBeneficiaryType(BeneficiaryType beneficiaryType) {
+        if (beneficiaryType == null) {
+            throw BarcodeBudgetPolicyService.policyUnavailable(
+                    new IllegalArgumentException("beneficiaryType is required"));
+        }
+        return beneficiaryType;
     }
 
     BeneficiaryBudget readBudget(BeneficiaryBudgetKey key) {

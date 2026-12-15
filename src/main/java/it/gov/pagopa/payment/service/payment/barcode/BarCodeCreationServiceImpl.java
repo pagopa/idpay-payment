@@ -14,6 +14,7 @@ import it.gov.pagopa.payment.repository.RewardRuleRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
+import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
@@ -42,6 +43,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private final RewardRuleRepository rewardRuleRepository;
     private final AuditUtilities auditUtilities;
     private final TransactionService transactionService;
+    private final CommonAuthServiceImpl commonAuthService;
     private final BarcodeBudgetService barcodeBudgetService;
 
     private final int authorizationExpirationMinutes;
@@ -52,6 +54,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                                          AuditUtilities auditUtilities,
                                          TransactionMapper transactionMapper,
                                          TransactionService transactionService,
+                                         CommonAuthServiceImpl commonAuthService,
                                          BarcodeBudgetService barcodeBudgetService,
                                          @Value("${app.bar-code.expirations.authorization-minutes}") int authorizationExpirationMinutes,
                                          @Value("${app.bar-code.expirations.extended-authorization-minutes}") int extendedAuthorizationExpirationMinutes
@@ -60,6 +63,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         this.rewardRuleRepository = rewardRuleRepository;
         this.auditUtilities = auditUtilities;
         this.transactionService = transactionService;
+        this.commonAuthService = commonAuthService;
         this.barcodeBudgetService = barcodeBudgetService;
         this.authorizationExpirationMinutes = authorizationExpirationMinutes;
         this.extendedAuthorizationExpirationMinutes = extendedAuthorizationExpirationMinutes;
@@ -88,7 +92,10 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                         new IllegalArgumentException("initiativeConfig must match the requested initiative"));
             }
 
-            var key = barcodeBudgetService.resolveEligibleKey(initiativeId, initiative.getBeneficiaryType(), userId);
+            var beneficiaryType = BarcodeBudgetService.requireBeneficiaryType(initiative.getBeneficiaryType());
+            var wallet = commonAuthService.checkWalletStatusAndReturn(initiativeId, userId);
+            var key = barcodeBudgetService.resolveBudgetKey(
+                    initiativeId, beneficiaryType, userId, wallet.getFamilyId());
             Budget budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
             if (budget.availableCents() == 0) {
                 throw budgetExhausted(initiativeId);

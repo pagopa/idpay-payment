@@ -110,7 +110,8 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     private AuthPaymentDTO previewWithPaymentBudget(Transaction transaction, long amountCents, String productType) {
         commonAuthService.checkNotAllowPreviewOperation(transaction);
         var policy = barcodeBudgetService.requirePolicy(transaction.getInitiativeId());
-        var key = barcodeBudgetService.resolveEligibleKey(policy, transaction.getUserId());
+        var wallet = commonAuthService.checkWalletStatusAndReturn(transaction.getInitiativeId(), transaction.getUserId());
+        var key = barcodeBudgetService.resolveBudgetKey(policy, transaction.getUserId(), wallet.getFamilyId());
         var budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
         Long cap = transaction.getVoucherAmountCents();
         if (cap == null || cap <= 0) {

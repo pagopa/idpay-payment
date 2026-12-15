@@ -14,6 +14,7 @@ import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
+import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
 import it.gov.pagopa.payment.test.fakers.TransactionBarCodeResponseFaker;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import it.gov.pagopa.payment.utils.AuditUtilities;
@@ -51,6 +52,8 @@ class BarCodeCreationServiceImplTest {
     @Mock
     private TransactionService transactionServiceMock;
     @Mock
+    private CommonAuthServiceImpl commonAuthServiceMock;
+    @Mock
     private BarcodeBudgetService barcodeBudgetService;
 
     private static final String INITIATIVE_NAME = "INITIATIVE_NAME";
@@ -63,7 +66,8 @@ class BarCodeCreationServiceImplTest {
     @BeforeEach
     void setUp() {
         barCodeCreationService = new BarCodeCreationServiceImpl(
-                rewardRuleRepository, auditUtilitiesMock, transactionMapper, transactionServiceMock, barcodeBudgetService,
+                rewardRuleRepository, auditUtilitiesMock, transactionMapper, transactionServiceMock, commonAuthServiceMock,
+                barcodeBudgetService,
                 authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
     }
 
