@@ -60,7 +60,7 @@ public final class BarcodeRewardEvaluator {
      * policy's counter outcome, not permission to persist a rejection, refund, or replay.
      */
     public static Evaluation evaluate(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
-                                      Budget budget, Voucher voucher, Long previousRewardCents) {
+                                      Budget budget, Voucher voucher) {
         Objects.requireNonNull(policy, "policy is required");
         Objects.requireNonNull(budget, "budget is required");
         Objects.requireNonNull(voucher, "voucher is required");
@@ -89,16 +89,13 @@ public final class BarcodeRewardEvaluator {
                 return new Evaluation(Outcome.TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, available, 0);
             }
         }
-        return applyConfiguredCaps(voucher.capCents(), Math.min(calculatedRewardCents, available), available, productCap,
-                previousRewardCents);
+        return applyConfiguredCaps(voucher.capCents(), Math.min(calculatedRewardCents, available), available, productCap);
     }
 
-    private static Evaluation applyConfiguredCaps(long voucherCapCents, long reward, long available, Long productCap,
-                                                  Long previousRewardCents) {
-        long cappedReward = applyCap(reward, productCap, previousRewardCents);
-        cappedReward = applyCap(cappedReward, voucherCapCents, previousRewardCents);
-        int countDelta = previousRewardCents == null ? 1 : 0;
-        return new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, countDelta);
+    private static Evaluation applyConfiguredCaps(long voucherCapCents, long reward, long available, Long productCap) {
+        long cappedReward = applyCap(reward, productCap);
+        cappedReward = applyCap(cappedReward, voucherCapCents);
+        return new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, 1);
     }
 
     private static long calculateReward(BarcodeRewardPolicy policy, long amountCents) {
@@ -107,11 +104,10 @@ public final class BarcodeRewardEvaluator {
         return factor.multiply(BigDecimal.valueOf(amountCents)).setScale(0, RoundingMode.HALF_DOWN).longValueExact();
     }
 
-    private static long applyCap(long reward, Long cap, Long previousReward) {
+    private static long applyCap(long reward, Long cap) {
         if (cap == null) {
             return reward;
         }
-        long used = previousReward == null ? 0 : Math.max(0, previousReward);
-        return Math.clamp(cap - used, 0, reward);
+        return Math.clamp(cap, 0, reward);
     }
 }

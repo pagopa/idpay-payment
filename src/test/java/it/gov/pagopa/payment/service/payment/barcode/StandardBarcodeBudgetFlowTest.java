@@ -162,16 +162,15 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
-    void unifiedPreviewUsesTheValidatedProductAndPreviousReward() {
-        var trx = stubTransaction(false);
-        trx.setRewardCents(30L);
+    void unifiedPreviewUsesTheValidatedProductAndConfiguredProductCap() {
+        stubTransaction(false);
         stubPublication(REVISION, Map.of("DIGITAL", 100L));
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
         var result = preview()
                 .previewPayment(ID, CODE, Map.of("productType", "DIGITAL"), 1_000L);
-        assertEquals(70L, result.getRewardCents());
+        assertEquals(100L, result.getRewardCents());
         assertEquals(Map.of("productType", "DIGITAL"), result.getAdditionalProperties());
         verifyNoInteractions(calculator);
     }

@@ -119,7 +119,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                     "The stored voucher amount must be positive");
         }
         var evaluation = BarcodeRewardEvaluator.evaluate(policy, amountCents, productType, budget,
-                new Voucher(cap), transaction.getRewardCents());
+                new Voucher(cap));
         return AuthPaymentDTO.builder()
                 .trxCode(transaction.getTrxCode())
                 .trxDate(transaction.getTrxDate())

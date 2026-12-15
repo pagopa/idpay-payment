@@ -68,10 +68,6 @@ class BarcodeRewardEvaluatorTest {
                 evaluate(decoder, 8_000, "type-a", budget, FULL_BUDGET_VOUCHER));
         assertEquals(new Evaluation(REWARDED, 7_000, 4_000, 1),
                 evaluate(decoder, 8_000, "type-b", budget, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(REWARDED, 2_500, 8_500, 0),
-                evaluate(decoder, 8_000, "type-a", budget, new Voucher(8_000), 500L));
-        assertEquals(new Evaluation(REWARDED, 4_500, 6_500, 0),
-                evaluate(decoder, 8_000, "type-b", budget, new Voucher(5_000), 500L));
         for (String unknown : new String[]{null, "unknown"}) {
             assertEquals(new Evaluation(TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, 11_000, 0),
                     evaluate(decoder, 8_000, unknown, budget, FULL_BUDGET_VOUCHER));
@@ -138,13 +134,7 @@ class BarcodeRewardEvaluatorTest {
 
     private static Evaluation evaluate(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
                                        Budget budget, Voucher voucher) {
-        return evaluate(policy, eligibleAmountCents, productType, budget, voucher, null);
-    }
-
-    private static Evaluation evaluate(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
-                                       Budget budget, Voucher voucher, Long previousRewardCents) {
-        return BarcodeRewardEvaluator.evaluate(policy, eligibleAmountCents, productType, budget, voucher,
-                previousRewardCents);
+        return BarcodeRewardEvaluator.evaluate(policy, eligibleAmountCents, productType, budget, voucher);
     }
 
     private static BarcodeRewardPolicy policy(String percentage, Map<String, Long> productCaps, CountRange count) {
