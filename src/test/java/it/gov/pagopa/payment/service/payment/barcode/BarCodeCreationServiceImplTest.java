@@ -1,7 +1,5 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
-import it.gov.pagopa.payment.connector.rest.wallet.WalletConnector;
-import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
 import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
@@ -12,16 +10,12 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
-import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
-import it.gov.pagopa.payment.exception.custom.UserNotOnboardedException;
-import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
 import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.test.fakers.TransactionBarCodeResponseFaker;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
-import it.gov.pagopa.payment.test.fakers.WalletDTOFaker;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import it.gov.pagopa.payment.utils.RewardConstants;
 import org.junit.jupiter.api.Assertions;
@@ -32,7 +26,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -44,8 +37,6 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,8 +48,6 @@ class BarCodeCreationServiceImplTest {
     private AuditUtilities auditUtilitiesMock;
     @Mock
     private TransactionMapper transactionMapper;
-    @Mock
-    private WalletConnector walletConnector;
     @Mock
     private TransactionService transactionServiceMock;
     @Mock
@@ -73,110 +62,9 @@ class BarCodeCreationServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        barCodeCreationService =
-                new BarCodeCreationServiceImpl(
-                        rewardRuleRepository,
-                        auditUtilitiesMock,
-                        transactionMapper,
-                        walletConnector,
-                        transactionServiceMock,
-                        barcodeBudgetService,
-                        authorizationExpirationMinutes,
-                        extendedAuthorizationExpirationMinutes);
-    }
-
-    @ParameterizedTest
-    @MethodSource("standardVoucherCases")
-    void createTransaction(Boolean enabled, Long requestedCents, Integer configuredMinutes,
-                           long expectedCents, int expectedMinutes) {
-        String channel = RewardConstants.TRX_CHANNEL_BARCODE;
-        stubStandardVoucher(enabled, configuredMinutes);
-        TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
-        BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
-                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, barcodeBudgetService,
+        barCodeCreationService = new BarCodeCreationServiceImpl(
+                rewardRuleRepository, auditUtilitiesMock, transactionMapper, transactionServiceMock, barcodeBudgetService,
                 authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
-
-        TransactionBarCodeResponse result = service.createTransaction(
-                new TransactionBarCodeCreationRequest("INITIATIVEID", requestedCents), channel, "USERID");
-
-        ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
-        verify(transactionServiceMock).generateTrxCodeAndSave(saved.capture(), anyString());
-        Transaction transaction = saved.getValue();
-        Assertions.assertEquals(expectedCents, transaction.getVoucherAmountCents());
-        Assertions.assertEquals(SyncTrxStatus.CREATED, transaction.getStatus());
-        Assertions.assertNull(transaction.getAmountCents());
-        Assertions.assertEquals(transaction.getTrxDate().plusMinutes(expectedMinutes), transaction.getTrxEndDate());
-        Assertions.assertEquals(expectedCents, result.getVoucherAmountCents());
-        Assertions.assertEquals(500L, result.getResidualBudgetCents());
-        Assertions.assertEquals(expectedMinutes * 60L, result.getTrxExpirationSeconds());
-    }
-
-    private static Stream<Arguments> standardVoucherCases() {
-        return Stream.of(
-                Arguments.of(true, 400L, 15, 400L, 15),
-                Arguments.of(true, 500L, null, 500L, 5),
-                Arguments.of(true, 400L, 0, 400L, 5),
-                Arguments.of(true, null, 15, 500L, 5),
-                Arguments.of(false, 600L, 15, 500L, 5),
-                Arguments.of(null, null, null, 500L, 5));
-    }
-
-    @Test
-    void createLegacyTransaction_UsesInitialBudgetAndDefaultDuration() {
-        stubStandardVoucher(true, 15);
-        TransactionMapper realMapper = new TransactionMapper(authorizationExpirationMinutes, 5, "", "");
-        BarCodeCreationServiceImpl service = new BarCodeCreationServiceImpl(
-                rewardRuleRepository, auditUtilitiesMock, realMapper, walletConnector, transactionServiceMock, barcodeBudgetService,
-                authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
-
-        TransactionBarCodeResponse response = service.createLegacyTransaction(
-                new TransactionBarCodeCreationRequest("INITIATIVEID", 600L), RewardConstants.TRX_CHANNEL_BARCODE, "USERID");
-
-        ArgumentCaptor<Transaction> saved = ArgumentCaptor.forClass(Transaction.class);
-        verify(transactionServiceMock).generateTrxCodeAndSave(saved.capture(), anyString());
-        Transaction transaction = saved.getValue();
-        Assertions.assertEquals(1000L, transaction.getVoucherAmountCents());
-        Assertions.assertEquals(transaction.getTrxDate().plusMinutes(authorizationExpirationMinutes), transaction.getTrxEndDate());
-        Assertions.assertEquals(1000L, response.getVoucherAmountCents());
-        Assertions.assertEquals(1000L, response.getResidualBudgetCents());
-        Assertions.assertEquals(authorizationExpirationMinutes * 60L, response.getTrxExpirationSeconds());
-    }
-
-    @ParameterizedTest
-    @ValueSource(longs = {0, -1})
-    void createTransaction_RejectsNonPositiveRequestedAmount(long requestedCents) {
-        stubStandardVoucher(true, null);
-        TransactionBarCodeCreationRequest request = new TransactionBarCodeCreationRequest("INITIATIVEID", requestedCents);
-
-        TransactionInvalidException error = Assertions.assertThrows(TransactionInvalidException.class,
-                () -> barCodeCreationService.createTransaction(request, RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
-
-        Assertions.assertEquals(PaymentConstants.ExceptionCode.AMOUNT_NOT_VALID, error.getCode());
-        verifyNoInteractions(transactionMapper, transactionServiceMock);
-    }
-
-    @Test
-    void createTransaction_RejectsRequestedAmountAboveBalance() {
-        stubStandardVoucher(true, null);
-        TransactionBarCodeCreationRequest request = new TransactionBarCodeCreationRequest("INITIATIVEID", 600L);
-
-        VoucherAmountExceedsBalanceException error = Assertions.assertThrows(VoucherAmountExceedsBalanceException.class,
-                () -> barCodeCreationService.createTransaction(request, RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
-
-        Assertions.assertEquals(PaymentConstants.ExceptionCode.VOUCHER_AMOUNT_EXCEEDS_BALANCE, error.getCode());
-        verifyNoInteractions(transactionMapper, transactionServiceMock);
-    }
-
-    private void stubStandardVoucher(Boolean enabled, Integer configuredMinutes) {
-        RewardRule rule = buildRule("INITIATIVEID", InitiativeRewardType.DISCOUNT);
-        rule.getInitiativeConfig().setDynamicVoucherEnabled(enabled);
-        rule.getInitiativeConfig().setAuthorizationExpirationMinutes(configuredMinutes);
-        when(rewardRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(rule));
-
-        WalletDTO wallet = WalletDTOFaker.mockInstance(1, "REFUNDABLE");
-        wallet.setAmountCents(500L);
-        wallet.setInitialAmountCents(1000L);
-        when(walletConnector.getWallet("INITIATIVEID", "USERID")).thenReturn(wallet);
     }
 
     private RewardRule buildRule(String initiativeid, InitiativeRewardType initiativeRewardType) {
@@ -189,130 +77,6 @@ class BarCodeCreationServiceImplTest {
                         .endDate(TODAY.plusDays(1))
                         .build())
                 .build();
-    }
-
-    @Test
-    void createTransaction_InitiativeNotFound() {
-        TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequest.builder()
-                .initiativeId("INITIATIVEID")
-                .build();
-
-        when(rewardRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.empty());
-
-        InitiativeNotfoundException result =
-                Assertions.assertThrows(
-                        InitiativeNotfoundException.class,
-                        () ->
-                                barCodeCreationService.createTransaction(
-                                        trxCreationReq,
-                                        RewardConstants.TRX_CHANNEL_BARCODE,
-                                        "USERID"));
-
-        Assertions.assertEquals(PaymentConstants.ExceptionCode.INITIATIVE_NOT_FOUND, result.getCode());
-    }
-
-    @Test
-    void createTransaction_InitiativeNotDiscount() {
-        TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequest.builder()
-                .initiativeId("INITIATIVEID")
-                .build();
-
-        when(rewardRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(buildRule("INITIATIVEID", InitiativeRewardType.REFUND)));
-
-        InitiativeNotfoundException result =
-                Assertions.assertThrows(
-                        InitiativeNotfoundException.class,
-                        () ->
-                                barCodeCreationService.createTransaction(
-                                        trxCreationReq,
-                                        RewardConstants.TRX_CHANNEL_BARCODE,
-                                        "USERID"));
-
-        Assertions.assertEquals(PaymentConstants.ExceptionCode.INITIATIVE_NOT_DISCOUNT, result.getCode());
-    }
-
-    @ParameterizedTest
-    @ValueSource(longs = {-100, 0})
-    void createTransaction_UserBudgetExhausted(long budgetAmount) {
-        TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequest.builder()
-                .initiativeId("INITIATIVEID")
-                .build();
-
-        WalletDTO walletDTO = WalletDTOFaker.mockInstance(1, "REFUNDABLE");
-        walletDTO.setAmountCents(budgetAmount);
-        walletDTO.setInitialAmountCents(1000L);
-
-        when(rewardRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(buildRule("INITIATIVEID", InitiativeRewardType.DISCOUNT)));
-        when(walletConnector.getWallet("INITIATIVEID", "USERID")).thenReturn(walletDTO);
-
-        BudgetExhaustedException result =
-                Assertions.assertThrows(
-                        BudgetExhaustedException.class,
-                        () ->
-                                barCodeCreationService.createTransaction(
-                                        trxCreationReq,
-                                        RewardConstants.TRX_CHANNEL_BARCODE,
-                                        "USERID"));
-
-        Assertions.assertEquals(String.format("Budget exhausted for the current user and initiative [%s]", trxCreationReq.getInitiativeId()), result.getMessage());
-        verifyNoInteractions(transactionMapper, transactionServiceMock);
-    }
-
-    @Test
-    void createTransaction_walletStatusUnsubscribed() {
-        TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequest.builder()
-                .initiativeId("INITIATIVEID")
-                .build();
-
-        WalletDTO walletDTO = WalletDTOFaker.mockInstance(1, PaymentConstants.WALLET_STATUS_UNSUBSCRIBED);
-        walletDTO.setAmountCents(1000L);
-        walletDTO.setInitialAmountCents(1000L);
-
-        when(rewardRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(buildRule("INITIATIVEID", InitiativeRewardType.DISCOUNT)));
-        when(walletConnector.getWallet("INITIATIVEID", "USERID")).thenReturn(walletDTO);
-
-        UserNotOnboardedException result = Assertions.assertThrows(UserNotOnboardedException.class,
-                () -> barCodeCreationService.createTransaction(trxCreationReq, RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
-
-        Assertions.assertEquals(PaymentConstants.ExceptionCode.USER_UNSUBSCRIBED, result.getCode());
-    }
-
-    @Test
-    void createTransaction_UserNotOnboarded() {
-        TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequest.builder()
-                .initiativeId("INITIATIVEID")
-                .build();
-
-        when(rewardRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(buildRule("INITIATIVEID", InitiativeRewardType.DISCOUNT)));
-        when(walletConnector.getWallet("INITIATIVEID", "USERID")).thenThrow(new UserNotOnboardedException(String.format("The current user is not onboarded on initiative [%s]", "INITIATIVEID"), true, null));
-
-        UserNotOnboardedException result = Assertions.assertThrows(UserNotOnboardedException.class,
-                () -> barCodeCreationService.createTransaction(trxCreationReq, RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
-
-        Assertions.assertEquals(PaymentConstants.ExceptionCode.USER_NOT_ONBOARDED, result.getCode());
-    }
-
-    @ParameterizedTest
-    @MethodSource("dateArguments")
-    void createTransaction_InvalidDate(LocalDate invalidDate) {
-        TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequest.builder()
-                .initiativeId("INITIATIVEID")
-                .build();
-
-        RewardRule rule = buildRuleWithInvalidDate(trxCreationReq, invalidDate);
-        when(rewardRuleRepository.findById(trxCreationReq.getInitiativeId()))
-                .thenReturn(Optional.of(rule));
-
-        InitiativeInvalidException result =
-                Assertions.assertThrows(
-                        InitiativeInvalidException.class,
-                        () ->
-                                barCodeCreationService.createTransaction(
-                                        trxCreationReq,
-                                        RewardConstants.TRX_CHANNEL_BARCODE,
-                                        "USERID"));
-
-        Assertions.assertEquals(PaymentConstants.ExceptionCode.INITIATIVE_INVALID_DATE, result.getCode());
     }
 
     private static Stream<Arguments> dateArguments() {

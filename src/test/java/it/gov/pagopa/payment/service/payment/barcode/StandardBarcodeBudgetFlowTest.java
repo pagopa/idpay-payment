@@ -16,6 +16,7 @@ import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
+import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.UserSuspendedException;
 import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
@@ -240,6 +241,19 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
+    void issuanceChecksInitiativeValidityFromThePublishedPolicySnapshot() {
+        var rule = issuanceRule();
+        rule.getInitiativeConfig().setStartDate(LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1));
+        when(rules.findPublishedRule(ID, REVISION)).thenReturn(Optional.of(rule));
+        stubPublication(REVISION, null);
+
+        assertThrows(InitiativeInvalidException.class, () -> creation()
+                .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
+
+        verifyNoInteractions(budgets, wallet, calculator, transactionService);
+    }
+
+    @Test
     void missingFamilyIdDoesNotFallBackToTheIndividualKey() {
         stubTransaction(false);
         stubPublication(REVISION, null);
@@ -280,7 +294,7 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     private BarCodeCreationServiceImpl creation() {
-        return new BarCodeCreationServiceImpl(rules, audit, new TransactionMapper(5, 5, "", ""), wallet,
+        return new BarCodeCreationServiceImpl(rules, audit, new TransactionMapper(5, 5, "", ""),
                 transactionService, inputs(commonAuth()), 5, 14400);
     }
 

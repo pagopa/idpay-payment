@@ -1,8 +1,5 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
-import it.gov.pagopa.payment.connector.rest.wallet.WalletConnector;
-import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
-import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
@@ -10,7 +7,6 @@ import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
-import it.gov.pagopa.payment.exception.custom.UserNotOnboardedException;
 import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.InitiativeConfig;
@@ -44,7 +40,6 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private static final String BAR_CODE_CREATE_TRANSACTION = "BAR_CODE_CREATE_TRANSACTION";
     private final TransactionMapper transactionMapper;
     private final RewardRuleRepository rewardRuleRepository;
-    private final WalletConnector walletConnector;
     private final AuditUtilities auditUtilities;
     private final TransactionService transactionService;
     private final BarcodeBudgetService barcodeBudgetService;
@@ -56,14 +51,12 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     protected BarCodeCreationServiceImpl(RewardRuleRepository rewardRuleRepository,
                                          AuditUtilities auditUtilities,
                                          TransactionMapper transactionMapper,
-                                         WalletConnector walletConnector,
                                          TransactionService transactionService,
                                          BarcodeBudgetService barcodeBudgetService,
                                          @Value("${app.bar-code.expirations.authorization-minutes}") int authorizationExpirationMinutes,
                                          @Value("${app.bar-code.expirations.extended-authorization-minutes}") int extendedAuthorizationExpirationMinutes
     ) {
         this.transactionMapper = transactionMapper;
-        this.walletConnector = walletConnector;
         this.rewardRuleRepository = rewardRuleRepository;
         this.auditUtilities = auditUtilities;
         this.transactionService = transactionService;
@@ -89,31 +82,19 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
         try {
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
-            BarcodeRewardPolicy policy = barcodeBudgetService.appliesTo(channel)
-                    ? barcodeBudgetService.requirePolicy(initiativeId) : null;
-            InitiativeConfig initiative = policy == null
-                    ? checkInitiative(trxBarCodeCreationRequest, today)
-                    : checkPublishedInitiative(policy, today);
+            BarcodeRewardPolicy policy = barcodeBudgetService.requirePolicy(initiativeId);
+            InitiativeConfig initiative = checkPublishedInitiative(policy, today);
 
-            Budget budget = null;
-            Long responseBudgetCents;
-            if (policy == null) {
-                WalletDTO wallet = checkWallet(initiativeId, userId);
-                responseBudgetCents = useVoucherCreationV2 ? wallet.getAmountCents() : wallet.getInitialAmountCents();
-            } else {
-                var key = barcodeBudgetService.resolveEligibleKey(policy, userId);
-                budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
-                if (budget.availableCents() == 0) {
-                    throw budgetExhausted(initiativeId);
-                }
-                responseBudgetCents = budget.availableCents();
+            var key = barcodeBudgetService.resolveEligibleKey(policy, userId);
+            Budget budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
+            if (budget.availableCents() == 0) {
+                throw budgetExhausted(initiativeId);
             }
+            Long responseBudgetCents = budget.availableCents();
             Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
-            Long voucherAmountCents = responseBudgetCents;
             int expirationMinutes = authorizationExpirationMinutes;
             boolean dynamicVoucher = useVoucherCreationV2 && Boolean.TRUE.equals(initiative.getDynamicVoucherEnabled());
-            boolean hasSelection = useVoucherCreationV2 && (dynamicVoucher || budget != null)
-                    && requestedAmountCents != null;
+            boolean hasSelection = useVoucherCreationV2 && requestedAmountCents != null;
             if (hasSelection) {
                 if (requestedAmountCents <= 0L) {
                     throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The voucher amount must be positive");
@@ -121,15 +102,12 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                 if (requestedAmountCents > responseBudgetCents) {
                     throw new VoucherAmountExceedsBalanceException(initiativeId);
                 }
-                voucherAmountCents = requestedAmountCents;
                 Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
                 if (dynamicVoucher && configuredMinutes != null && configuredMinutes > 0) {
                     expirationMinutes = configuredMinutes;
                 }
             }
-            if (budget != null) {
-                voucherAmountCents = Voucher.atIssuance(hasSelection ? requestedAmountCents : null, budget).capCents();
-            }
+            Long voucherAmountCents = Voucher.atIssuance(hasSelection ? requestedAmountCents : null, budget).capCents();
             Transaction transaction = generateAndSaveTransaction(
                     new TransactionBarCodeCreationRequest(initiativeId, voucherAmountCents),
                     channel, userId, false, initiative, expirationMinutes);
@@ -259,20 +237,6 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
     private String getFlow(){
         return BAR_CODE_CREATE_TRANSACTION;
-    }
-
-    private WalletDTO checkWallet(String initiativeId, String userId){
-        WalletDTO wallet = walletConnector.getWallet(initiativeId, userId);
-
-        if (wallet.getAmountCents() <= 0L) {
-            throw budgetExhausted(initiativeId);
-        }
-
-        if (PaymentConstants.WALLET_STATUS_UNSUBSCRIBED.equals(wallet.getStatus())){
-            throw new UserNotOnboardedException(ExceptionCode.USER_UNSUBSCRIBED, "The user has unsubscribed from initiative [%s]".formatted(initiativeId));
-        }
-
-        return wallet;
     }
 
     private void checkVoucherAmountCents(String initiativeId, Long voucherAmountCents){
