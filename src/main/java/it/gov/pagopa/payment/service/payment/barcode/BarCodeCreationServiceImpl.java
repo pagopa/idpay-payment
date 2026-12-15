@@ -113,7 +113,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                     throw new VoucherAmountExceedsBalanceException(initiativeId);
                 }
                 Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
-                if (dynamicVoucher && configuredMinutes != null && configuredMinutes > 0) {
+                if (configuredMinutes != null && configuredMinutes > 0) {
                     expirationMinutes = configuredMinutes;
                 }
             }
