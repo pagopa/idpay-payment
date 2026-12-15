@@ -20,6 +20,10 @@ import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.TransactionRepository;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredService;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesValidationResolver;
 import it.gov.pagopa.payment.service.payment.barcode.validation.NoOpBarCodeAdditionalPropertiesValidationStrategy;
@@ -30,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -41,6 +46,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -208,6 +214,52 @@ class BarCodeAuthPaymentServiceImplTest {
         assertEquals(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED, ex.getCode());
         verifyNoInteractions(barcodeBudgetService);
         verify(commonAuthServiceMock, never()).previewPayment(any(), any());
+    }
+
+    @Test
+    void previewPayment_negativeReward() {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
+        trx.setUserId(USER_ID);
+        trx.setVoucherAmountCents(10_000L);
+        String initiativeId = trx.getInitiativeId();
+        stubPaymentBudget(trx);
+        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(
+                anyString(), eq(initiativeId), any())).thenReturn(Optional.of(trx));
+
+        try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
+            evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
+                    any(BarcodeRewardPolicy.class), anyLong(), any(), any(Budget.class), any(Voucher.class)))
+                    .thenReturn(new Evaluation(Outcome.REWARDED, -1L, 0L, 0));
+
+            TransactionInvalidException ex = assertThrows(TransactionInvalidException.class,
+                    () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 1_000L));
+
+            assertEquals(PaymentConstants.ExceptionCode.REWARD_NOT_VALID, ex.getCode());
+        }
+        verify(decryptRestConnector, never()).getPiiByToken(any());
+    }
+
+    @Test
+    void previewPayment_negativeResidualAmount() {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
+        trx.setUserId(USER_ID);
+        trx.setVoucherAmountCents(10_000L);
+        String initiativeId = trx.getInitiativeId();
+        stubPaymentBudget(trx);
+        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(
+                anyString(), eq(initiativeId), any())).thenReturn(Optional.of(trx));
+
+        try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
+            evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
+                    any(BarcodeRewardPolicy.class), anyLong(), any(), any(Budget.class), any(Voucher.class)))
+                    .thenReturn(new Evaluation(Outcome.REWARDED, 50_000L, 0L, 0));
+
+            TransactionInvalidException ex = assertThrows(TransactionInvalidException.class,
+                    () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 1_000L));
+
+            assertEquals(PaymentConstants.ExceptionCode.REWARD_NOT_VALID, ex.getCode());
+        }
+        verify(decryptRestConnector, never()).getPiiByToken(any());
     }
 
     @Test

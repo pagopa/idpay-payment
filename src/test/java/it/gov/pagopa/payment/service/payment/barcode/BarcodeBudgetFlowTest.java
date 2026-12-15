@@ -58,7 +58,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-class StandardBarcodeBudgetFlowTest {
+class BarcodeBudgetFlowTest {
     private static final String ID = "initiative";
     private static final String USER = "user";
     private static final String CODE = "barcode";
@@ -208,7 +208,7 @@ class StandardBarcodeBudgetFlowTest {
     }
 
     @Test
-    void standardPaymentPathDoesNotChangeExtendedIssuance() {
+    void extendedIssuanceRemainsUnchanged() {
         when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
         var result = creation()
                 .createExtendedTransaction(new TransactionBarCodeCreationRequest(ID, 123L), TRX_CHANNEL_BARCODE, USER);
