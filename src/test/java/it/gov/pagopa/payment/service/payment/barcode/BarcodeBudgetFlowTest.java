@@ -6,7 +6,6 @@ import it.gov.pagopa.payment.connector.decrypt.DecryptRestConnector;
 import it.gov.pagopa.payment.connector.rest.reward.RewardCalculatorConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.WalletConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
-import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.DecryptCfDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
@@ -170,8 +169,9 @@ class BarcodeBudgetFlowTest {
                 eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED)))
                 .thenReturn(Optional.empty());
 
+        var service = preview();
         assertThrows(TransactionNotFoundOrExpiredException.class,
-                () -> preview().previewPayment(ID, CODE, Map.of(), 1_000L));
+                () -> service.previewPayment(ID, CODE, Map.of(), 1_000L));
 
         verify(transactions).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
                 eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED));
@@ -231,7 +231,7 @@ class BarcodeBudgetFlowTest {
 
     @Test
     void extendedPreviewUsesPaymentBudget() {
-        var trx = stubTransaction(true);
+        stubTransaction(true);
         stubPublication(REVISION, null);
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
@@ -279,7 +279,8 @@ class BarcodeBudgetFlowTest {
         rule.getInitiativeConfig().setStartDate(LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1));
         when(rules.findById(ID)).thenReturn(Optional.of(rule));
 
-        assertThrows(InitiativeInvalidException.class, () -> creation()
+        var service = creation();
+        assertThrows(InitiativeInvalidException.class, () -> service
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
 
         verify(rules).findById(ID);
@@ -311,7 +312,8 @@ class BarcodeBudgetFlowTest {
     void walletEligibilityStillAppliesBeforeTheBudgetRead() {
         stubIssuanceRule();
         when(wallet.getWallet(ID, USER)).thenReturn(WalletDTO.builder().familyId("family").status("SUSPENDED").build());
-        assertThrows(UserSuspendedException.class, () -> creation()
+        var service = creation();
+        assertThrows(UserSuspendedException.class, () -> service
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
         verifyNoInteractions(budgets, calculator, transactionService);
     }
