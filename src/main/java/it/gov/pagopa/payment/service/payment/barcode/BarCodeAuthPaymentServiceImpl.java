@@ -12,8 +12,6 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
-import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
-import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredService;
@@ -40,7 +38,6 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
 
     private final BarCodeAuthorizationExpiredService barCodeAuthorizationExpiredService;
     private final MerchantConnector merchantConnector;
-    private final TransactionRepository transactionRepository;
     private final CommonAuthServiceImpl commonAuthService;
     private final DecryptRestConnector decryptRestConnector;
     private final BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver;
@@ -49,7 +46,6 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
 
     public BarCodeAuthPaymentServiceImpl(BarCodeAuthorizationExpiredService barCodeAuthorizationExpiredService,
                                          MerchantConnector merchantConnector,
-                                         TransactionRepository transactionRepository,
                                          CommonAuthServiceImpl commonAuthService,
                                          DecryptRestConnector decryptRestConnector,
                                          BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver,
@@ -57,7 +53,6 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                                          AuditUtilities auditUtilities) {
         this.barCodeAuthorizationExpiredService = barCodeAuthorizationExpiredService;
         this.merchantConnector = merchantConnector;
-        this.transactionRepository = transactionRepository;
         this.commonAuthService = commonAuthService;
         this.decryptRestConnector = decryptRestConnector;
         this.additionalPropertiesValidationResolver = additionalPropertiesValidationResolver;
@@ -76,13 +71,9 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
 
         final String normalizedTrxCode = trxCode.toLowerCase();
 
-        final Transaction transaction = transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(
-                        normalizedTrxCode,
-                        initiativeId,
-                        SyncTrxStatus.CANCELLED)
-                .orElseThrow(() -> new TransactionNotFoundOrExpiredException(
-                        "Cannot find transaction with trxCode [%s] for initiative [%s]".formatted(
-                                normalizedTrxCode, initiativeId)));
+        final Transaction transaction = barCodeAuthorizationExpiredService
+                .findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                        normalizedTrxCode, initiativeId);
 
         Map<String, String> enriched = validateAdditionalProperties(
                 transaction, additionalProperties, BarCodeAdditionalPropertiesOperation.PREVIEW);

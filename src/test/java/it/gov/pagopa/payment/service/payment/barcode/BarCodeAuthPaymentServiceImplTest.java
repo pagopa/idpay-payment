@@ -19,7 +19,6 @@ import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredExcept
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
-import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
@@ -42,7 +41,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -65,7 +63,6 @@ class BarCodeAuthPaymentServiceImplTest {
     @Mock private MerchantConnector merchantConnector;
     @Mock private CommonAuthServiceImpl commonAuthServiceMock;
     @Mock private DecryptRestConnector decryptRestConnector;
-    @Mock private TransactionRepository transactionRepository;
     @Mock private BarcodeBudgetService barcodeBudgetService;
 
     private BarCodeAuthPaymentServiceImpl barCodeAuthPaymentService;
@@ -79,7 +76,6 @@ class BarCodeAuthPaymentServiceImplTest {
         barCodeAuthPaymentService = new BarCodeAuthPaymentServiceImpl(
                 barCodeAuthorizationExpiredServiceMock,
                 merchantConnector,
-                transactionRepository,
                 commonAuthServiceMock,
                 decryptRestConnector,
                 validationResolver,
@@ -186,7 +182,8 @@ class BarCodeAuthPaymentServiceImplTest {
         String initiativeId = trx.getInitiativeId();
         stubPaymentBudget(trx);
         Map<String, String> additionalProperties = Map.of("customField", "customValue", "productType", "DIGITAL");
-        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(anyString(), eq(initiativeId), any())).thenReturn(Optional.of(trx));
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), eq(initiativeId))).thenReturn(trx);
         when(decryptRestConnector.getPiiByToken(any())).thenReturn(new DecryptCfDTO("Pii"));
 
         PreviewPaymentResultDTO result = barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", additionalProperties, 90000L);
@@ -202,7 +199,8 @@ class BarCodeAuthPaymentServiceImplTest {
     void previewPayment_invalidStatus_throwsOperationNotAllowed() {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REFUNDED);
         String initiativeId = trx.getInitiativeId();
-        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(anyString(), eq(initiativeId), any())).thenReturn(Optional.of(trx));
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), eq(initiativeId))).thenReturn(trx);
 
         doThrow(new OperationNotAllowedException(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
                 "Cannot operate on transaction with transactionId [%s] in status %s".formatted(trx.getId(), trx.getStatus())))
@@ -223,8 +221,8 @@ class BarCodeAuthPaymentServiceImplTest {
         trx.setVoucherAmountCents(10_000L);
         String initiativeId = trx.getInitiativeId();
         stubPaymentBudget(trx);
-        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(
-                anyString(), eq(initiativeId), any())).thenReturn(Optional.of(trx));
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), eq(initiativeId))).thenReturn(trx);
 
         try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
             evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
@@ -246,8 +244,8 @@ class BarCodeAuthPaymentServiceImplTest {
         trx.setVoucherAmountCents(10_000L);
         String initiativeId = trx.getInitiativeId();
         stubPaymentBudget(trx);
-        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(
-                anyString(), eq(initiativeId), any())).thenReturn(Optional.of(trx));
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), eq(initiativeId))).thenReturn(trx);
 
         try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
             evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
@@ -265,7 +263,9 @@ class BarCodeAuthPaymentServiceImplTest {
     @Test
     void previewPayment_initiativeIdMismatch() {
         String differentInitiativeId = "DIFFERENT_INITIATIVE";
-        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(anyString(), eq(differentInitiativeId), any())).thenReturn(Optional.empty());
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), eq(differentInitiativeId)))
+                .thenThrow(new TransactionNotFoundOrExpiredException("Cannot find transaction"));
 
         assertThrows(TransactionNotFoundOrExpiredException.class,
                 () -> barCodeAuthPaymentService.previewPayment(differentInitiativeId, "trxCode", Map.of(), 90000L));
@@ -273,7 +273,9 @@ class BarCodeAuthPaymentServiceImplTest {
 
     @Test
     void previewPayment_trxNotFound() {
-        when(transactionRepository.findByTrxCodeAndInitiativeIdAndStatusNot(anyString(), anyString(), any())).thenReturn(Optional.empty());
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), anyString()))
+                .thenThrow(new TransactionNotFoundOrExpiredException("Cannot find transaction"));
 
         assertThrows(TransactionNotFoundOrExpiredException.class,
                 () -> barCodeAuthPaymentService.previewPayment("initiativeId", TRX_CODE1, Map.of(), 90000L));

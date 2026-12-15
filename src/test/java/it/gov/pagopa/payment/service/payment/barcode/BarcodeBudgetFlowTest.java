@@ -18,6 +18,7 @@ import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailable
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
+import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.exception.custom.UserSuspendedException;
 import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
@@ -30,6 +31,7 @@ import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
+import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredServiceImpl;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesValidationResolver;
 import it.gov.pagopa.payment.service.payment.barcode.validation.NoOpBarCodeAdditionalPropertiesValidationStrategy;
 import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
@@ -156,9 +158,24 @@ class BarcodeBudgetFlowTest {
         assertNull(trx.getTrxChargeDate());
         assertEquals(Map.of("original", "value"), trx.getAdditionalProperties());
         verify(budgets, times(3)).findByKey(KEY);
-        verify(transactions, times(3)).findByTrxCodeAndInitiativeIdAndStatusNot(CODE, ID, SyncTrxStatus.CANCELLED);
+        verify(transactions, times(3)).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+                eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED));
         verifyNoMoreInteractions(budgets, transactions);
         verifyNoInteractions(transactionService, calculator);
+    }
+
+    @Test
+    void expiredBarcodeCannotBePreviewedOrEvaluated() {
+        when(transactions.findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+                eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED)))
+                .thenReturn(Optional.empty());
+
+        assertThrows(TransactionNotFoundOrExpiredException.class,
+                () -> preview().previewPayment(ID, CODE, Map.of(), 1_000L));
+
+        verify(transactions).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+                eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED));
+        verifyNoInteractions(policies, budgets, wallet, decrypt, calculator);
     }
 
     @Test
@@ -299,8 +316,9 @@ class BarcodeBudgetFlowTest {
         var commonAuth = commonAuth();
         var validation = new BarCodeAdditionalPropertiesValidationResolver(
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
-        return new BarCodeAuthPaymentServiceImpl(null, null, transactions, commonAuth, decrypt, validation,
-                inputs(), audit);
+        var expiredService = new BarCodeAuthorizationExpiredServiceImpl(transactions, 15, calculator, audit);
+        return new BarCodeAuthPaymentServiceImpl(
+                expiredService, null, commonAuth, decrypt, validation, inputs(), audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {
@@ -326,7 +344,8 @@ class BarcodeBudgetFlowTest {
         var trx = Transaction.builder().initiativeId(ID).userId(USER).trxCode(CODE).trxDate(OffsetDateTime.now())
                 .channel(TRX_CHANNEL_BARCODE).extendedAuthorization(extended).voucherAmountCents(300L)
                 .status(SyncTrxStatus.CREATED).build();
-        when(transactions.findByTrxCodeAndInitiativeIdAndStatusNot(CODE, ID, SyncTrxStatus.CANCELLED)).thenReturn(Optional.of(trx));
+        when(transactions.findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+                eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED))).thenReturn(Optional.of(trx));
         return trx;
     }
 
