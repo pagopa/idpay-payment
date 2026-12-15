@@ -25,6 +25,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +36,7 @@ import java.util.Objects;
 @Service
 public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService {
 
+    private static final String ZONE_EUROPE_ROME = "Europe/Rome";
     private static final String PRODUCT_TYPE_KEY = "productType";
 
     private final BarCodeAuthorizationExpiredService barCodeAuthorizationExpiredService;
@@ -102,6 +105,14 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         commonAuthService.checkNotAllowPreviewOperation(transaction);
         var policy = barcodeBudgetService.requirePolicy(transaction.getInitiativeId());
         var wallet = commonAuthService.checkWalletStatusAndReturn(transaction.getInitiativeId(), transaction.getUserId());
+        if (!policy.isActiveOn(LocalDate.now(ZoneId.of(ZONE_EUROPE_ROME)))) {
+            return AuthPaymentDTO.builder()
+                    .trxCode(transaction.getTrxCode())
+                    .trxDate(transaction.getTrxDate())
+                    .status(SyncTrxStatus.REJECTED)
+                    .rewardCents(0L)
+                    .build();
+        }
         var key = barcodeBudgetService.resolveBudgetKey(policy, transaction.getUserId(), wallet.getFamilyId());
         var budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
         Long cap = transaction.getVoucherAmountCents();

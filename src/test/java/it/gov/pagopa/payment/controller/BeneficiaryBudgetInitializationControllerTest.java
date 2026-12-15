@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -142,7 +143,8 @@ class BeneficiaryBudgetInitializationControllerTest {
 
     private void publishedPolicy(BeneficiaryType type, Instant revision) {
         when(policies.getPublishedPolicy("payment-demo")).thenReturn(
-                new BarcodeRewardPolicy(new SnapshotId("payment-demo", revision), type, BigDecimal.TEN, null, null));
+                new BarcodeRewardPolicy(new SnapshotId("payment-demo", revision), type, LocalDate.MIN, LocalDate.MAX,
+                        BigDecimal.TEN, null, null));
     }
 
     private static MockHttpServletRequestBuilder request(String body) {

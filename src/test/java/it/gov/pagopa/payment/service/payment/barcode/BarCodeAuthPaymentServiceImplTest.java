@@ -38,6 +38,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -294,7 +295,7 @@ class BarCodeAuthPaymentServiceImplTest {
         var key = new BeneficiaryBudgetKey(initiativeId, BeneficiaryBudgetKey.BeneficiaryType.PF, USER_ID);
         var policy = new BarcodeRewardPolicy(
                 new BarcodeRewardPolicy.SnapshotId(initiativeId, Instant.parse("2026-11-30T09:00:00Z")),
-                BeneficiaryBudgetKey.BeneficiaryType.PF, BigDecimal.TEN, null, null);
+                BeneficiaryBudgetKey.BeneficiaryType.PF, LocalDate.MIN, LocalDate.MAX, BigDecimal.TEN, null, null);
         var wallet = WalletDTO.builder().familyId("FAMILY").build();
         when(barcodeBudgetService.requirePolicy(initiativeId)).thenReturn(policy);
         when(commonAuthServiceMock.checkWalletStatusAndReturn(initiativeId, USER_ID)).thenReturn(wallet);

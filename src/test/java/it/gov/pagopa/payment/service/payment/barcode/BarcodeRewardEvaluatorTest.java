@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Map;
 
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
@@ -139,6 +140,6 @@ class BarcodeRewardEvaluatorTest {
 
     private static BarcodeRewardPolicy policy(String percentage, Map<String, Long> productCaps, CountRange count) {
         return new BarcodeRewardPolicy(new SnapshotId("initiative", Instant.EPOCH), NF,
-                new BigDecimal(percentage), productCaps, count);
+                LocalDate.MIN, LocalDate.MAX, new BigDecimal(percentage), productCaps, count);
     }
 }

@@ -196,7 +196,8 @@ class BarcodeBudgetFlowTest {
     void unifiedPreviewAppliesThePublishedCountLimitWithoutWritingTheBudget() {
         stubTransaction(false);
         when(policies.getPublishedPolicy(ID)).thenReturn(new BarcodeRewardPolicy(
-                new BarcodeRewardPolicy.SnapshotId(ID, REVISION), NF, BigDecimal.valueOf(70), null,
+                new BarcodeRewardPolicy.SnapshotId(ID, REVISION), NF, LocalDate.MIN, LocalDate.MAX,
+                BigDecimal.valueOf(70), null,
                 new BarcodeRewardPolicy.CountRange(null, false, 1L, true)));
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
@@ -209,6 +210,23 @@ class BarcodeBudgetFlowTest {
         verify(budgets).findByKey(KEY);
         verifyNoMoreInteractions(budgets);
         verifyNoInteractions(calculator);
+    }
+
+    @Test
+    void previewAfterPublishedInitiativeEndDateIsRejectedBeforeBudgetEvaluation() {
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Rome"));
+        stubTransaction(false);
+        when(policies.getPublishedPolicy(ID)).thenReturn(new BarcodeRewardPolicy(
+                new BarcodeRewardPolicy.SnapshotId(ID, REVISION), NF, today.minusDays(1), today.minusDays(1),
+                BigDecimal.valueOf(70), null, null));
+        stubEligibleWallet();
+        when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
+
+        var result = preview().previewPayment(ID, CODE, Map.of(), 1_000L);
+
+        assertEquals(SyncTrxStatus.REJECTED, result.getStatus());
+        assertEquals(0L, result.getRewardCents());
+        verifyNoInteractions(budgets, calculator);
     }
 
     @Test
@@ -323,7 +341,8 @@ class BarcodeBudgetFlowTest {
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {
         when(policies.getPublishedPolicy(ID)).thenReturn(new BarcodeRewardPolicy(
-                new BarcodeRewardPolicy.SnapshotId(ID, revision), NF, BigDecimal.valueOf(70), productCaps, null));
+                new BarcodeRewardPolicy.SnapshotId(ID, revision), NF, LocalDate.MIN, LocalDate.MAX,
+                BigDecimal.valueOf(70), productCaps, null));
     }
 
     private void stubIssuanceRule() {

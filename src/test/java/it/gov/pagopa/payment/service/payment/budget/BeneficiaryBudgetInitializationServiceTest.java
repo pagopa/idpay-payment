@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE;
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST;
@@ -81,6 +82,7 @@ class BeneficiaryBudgetInitializationServiceTest {
 
     private void publishedPolicy(BeneficiaryType type) {
         when(policies.getPublishedPolicy("initiative")).thenReturn(
-                new BarcodeRewardPolicy(new SnapshotId("initiative", PUBLISHED), type, BigDecimal.TEN, null, null));
+                new BarcodeRewardPolicy(new SnapshotId("initiative", PUBLISHED), type, LocalDate.MIN, LocalDate.MAX,
+                        BigDecimal.TEN, null, null));
     }
 }
