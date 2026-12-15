@@ -103,15 +103,16 @@ class BarcodeBudgetFlowTest {
         verifyNoInteractions(policies, calculator);
     }
 
-    @Test
-    void selectedCapDoesNotRequireDynamicVoucherConfigurationOrChangeDefaultExpiry() {
+    @ParameterizedTest
+    @CsvSource(value = {"false, 200", "null, 200", "false, -1", "null, 501"}, nullValues = "null")
+    void ignoresSelectedCapWhenDynamicVoucherIsDisabledOrUnconfigured(Boolean dynamicVoucherEnabled, Long selectedCap) {
         var rule = issuanceRule();
-        rule.getInitiativeConfig().setDynamicVoucherEnabled(false);
+        rule.getInitiativeConfig().setDynamicVoucherEnabled(dynamicVoucherEnabled);
         when(rules.findById(ID)).thenReturn(Optional.of(rule));
         stubBudget(500);
         var response = creation()
-                .createTransaction(new TransactionBarCodeCreationRequest(ID, 200L), TRX_CHANNEL_BARCODE, USER);
-        assertEquals(200L, response.getVoucherAmountCents());
+                .createTransaction(new TransactionBarCodeCreationRequest(ID, selectedCap), TRX_CHANNEL_BARCODE, USER);
+        assertEquals(500L, response.getVoucherAmountCents());
         assertEquals(500L, response.getResidualBudgetCents());
         assertEquals(300L, response.getTrxExpirationSeconds());
     }

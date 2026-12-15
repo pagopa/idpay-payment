@@ -104,7 +104,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
             int expirationMinutes = authorizationExpirationMinutes;
             boolean dynamicVoucher = useVoucherCreationV2 && Boolean.TRUE.equals(initiative.getDynamicVoucherEnabled());
-            boolean shouldApplyRequestedVoucherAmount = useVoucherCreationV2 && requestedAmountCents != null;
+            boolean shouldApplyRequestedVoucherAmount = dynamicVoucher && requestedAmountCents != null;
             if (shouldApplyRequestedVoucherAmount) {
                 if (requestedAmountCents <= 0L) {
                     throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The voucher amount must be positive");
