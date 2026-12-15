@@ -1,6 +1,7 @@
 package it.gov.pagopa.payment.model;
 
 import it.gov.pagopa.payment.enums.InitiativeRewardType;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,6 +21,7 @@ public class InitiativeConfig {
     private LocalDate startDate;
     private LocalDate endDate;
     private InitiativeRewardType initiativeRewardType;
+    private BeneficiaryType beneficiaryType;
     private InitiativeTrxConditions trxRule;
     private Integer voucherDurationDays;
     private Boolean dynamicVoucherEnabled;

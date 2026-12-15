@@ -20,6 +20,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,8 @@ class BarcodeRewardPolicyRepositoryImplTest {
     private static final ObjectId ID = new ObjectId();
     private static final String INITIATIVE_ID = ID.toHexString();
     private static final Instant UPDATE_DATE = Instant.parse("2026-04-10T01:02:03Z");
+    private static final LocalDate START_DATE = LocalDate.of(2026, 4, 1);
+    private static final LocalDate END_DATE = LocalDate.of(2026, 4, 30);
 
     @Autowired
     private MongoOperations mongo;
@@ -61,15 +65,22 @@ class BarcodeRewardPolicyRepositoryImplTest {
                         .append("to", 5L).append("toIncluded", false)).append("rewardLimits", List.of()));
         store(rule);
 
-        assertEquals(new BarcodeRewardPolicy(new SnapshotId(INITIATIVE_ID, UPDATE_DATE), NF,
+        assertEquals(new BarcodeRewardPolicy(new SnapshotId(INITIATIVE_ID, UPDATE_DATE), NF, START_DATE, END_DATE,
                 new BigDecimal("30.1250"), Map.of("type-a", 3000L, "type-b", 7000L),
                 new CountRange(2L, true, 5L, false)), policies.getPublishedPolicy(INITIATIVE_ID));
-        assertEquals("Fixture", legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig().getInitiativeName());
+        var initiative = legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig();
+        assertEquals("Fixture", initiative.getInitiativeName());
+        assertEquals(NF, initiative.getBeneficiaryType());
+        assertEquals(START_DATE, initiative.getStartDate());
+        assertEquals(END_DATE, initiative.getEndDate());
+        assertEquals("Fixture", legacyRules.findPublishedRule(INITIATIVE_ID, UPDATE_DATE)
+                .orElseThrow().getInitiativeConfig().getInitiativeName());
 
         Instant nextUpdate = UPDATE_DATE.plusSeconds(1);
         mongo.getCollection(mongo.getCollectionName(RewardRule.class)).updateOne(new Document("_id", ID),
                 new Document("$set", new Document("updateDate", Date.from(nextUpdate))));
         assertEquals(new SnapshotId(INITIATIVE_ID, nextUpdate), policies.getPublishedPolicy(INITIATIVE_ID).snapshotId());
+        assertTrue(legacyRules.findPublishedRule(INITIATIVE_ID, UPDATE_DATE).isEmpty());
     }
 
     @Test
@@ -115,6 +126,13 @@ class BarcodeRewardPolicyRepositoryImplTest {
                 rule -> rule.remove("updateDate"),
                 rule -> config(rule).put("initiativeId", "different-initiative"),
                 rule -> config(rule).put("initiativeRewardType", "CASHBACK"),
+                rule -> config(rule).remove("startDate"),
+                rule -> config(rule).remove("endDate"),
+                rule -> config(rule).put("startDate", true),
+                rule -> {
+                    config(rule).put("startDate", bsonDate(END_DATE));
+                    config(rule).put("endDate", bsonDate(START_DATE));
+                },
                 rule -> config(rule).remove("rewardRule"),
                 rule -> reward(rule).put("rewardValueType", "ABSOLUTE"),
                 rule -> reward(rule).put("_class", "it.gov.pagopa.reward.dto.rule.reward.RewardGroupsDTO"),
@@ -148,10 +166,16 @@ class BarcodeRewardPolicyRepositoryImplTest {
                         .append("initiativeName", "Fixture")
                         .append("initiativeRewardType", "DISCOUNT")
                         .append("beneficiaryType", "NF")
+                        .append("startDate", bsonDate(START_DATE))
+                        .append("endDate", bsonDate(END_DATE))
                         .append("weeklyThreshold", false)
                         .append("rewardRule", new Document("_class", "it.gov.pagopa.reward.dto.rule.reward.RewardValueDTO")
                                 .append("rewardValueType", "PERCENTAGE")
                                 .append("rewardValue", Decimal128.parse("30.1250"))));
+    }
+
+    private static Date bsonDate(LocalDate date) {
+        return Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant());
     }
 
     private static Document config(Document rule) {

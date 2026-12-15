@@ -4,12 +4,15 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.Objects;
 
 public record BarcodeRewardPolicy(
         SnapshotId snapshotId,
         BeneficiaryType beneficiaryType,
+        LocalDate startDate,
+        LocalDate endDate,
         BigDecimal percentage,
         Map<String, Long> productCapsCents,
         CountRange countRange) {
@@ -17,6 +20,9 @@ public record BarcodeRewardPolicy(
     public BarcodeRewardPolicy {
         Objects.requireNonNull(snapshotId, "snapshotId is required");
         Objects.requireNonNull(beneficiaryType, "beneficiaryType is required");
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
+            throw new IllegalArgumentException("initiative validity period must have ordered start and end dates");
+        }
         if (percentage == null || percentage.signum() < 0 || percentage.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new IllegalArgumentException("rewardValue must be a percentage between 0 and 100");
         }
@@ -29,6 +35,11 @@ public record BarcodeRewardPolicy(
             });
             productCapsCents = Map.copyOf(productCapsCents);
         }
+    }
+
+    public boolean isActiveOn(LocalDate date) {
+        Objects.requireNonNull(date, "date is required");
+        return !date.isBefore(startDate) && !date.isAfter(endDate);
     }
 
     public record SnapshotId(String initiativeId, Instant updateDate) {

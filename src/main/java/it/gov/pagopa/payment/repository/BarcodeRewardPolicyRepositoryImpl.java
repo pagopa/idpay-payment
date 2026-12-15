@@ -4,11 +4,15 @@ import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
+import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import lombok.RequiredArgsConstructor;
 import org.bson.Document;
 import org.bson.types.Decimal128;
+import org.springframework.core.convert.ConversionException;
 import org.springframework.data.mongodb.core.MongoOperations;
+import org.springframework.data.mongodb.core.convert.MongoConverter;
+import org.springframework.data.mapping.MappingException;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
@@ -38,6 +42,7 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
     private static final Set<String> TRX_FIELDS = Set.of(TRX_COUNT, "daysOfWeek", "threshold", "mccFilter", REWARD_LIMITS);
 
     private final MongoOperations mongoOperations;
+    private final MongoConverter mongoConverter;
 
     @Override
     public BarcodeRewardPolicy getPublishedPolicy(String initiativeId) {
@@ -52,17 +57,24 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
         }
         try {
             return decode(initiativeId, publishedRule);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ConversionException | MappingException e) {
             throw new IllegalStateException("Unsupported published barcode reward policy: " + e.getMessage(), e);
         }
     }
 
-    private static BarcodeRewardPolicy decode(String initiativeId, Document publishedRule) {
+    private BarcodeRewardPolicy decode(String initiativeId, Document publishedRule) {
         Date updateDate = required(publishedRule, "updateDate", Date.class);
         Document config = required(publishedRule, INITIATIVE_CONFIG, Document.class);
         requireOnly(config, CONFIG_FIELDS, INITIATIVE_CONFIG);
         if (!initiativeId.equals(config.get("initiativeId")) || !"DISCOUNT".equals(config.get("initiativeRewardType"))) {
             throw new IllegalArgumentException("initiativeConfig must match the requested DISCOUNT initiative");
+        }
+        InitiativeConfig initiativeConfig = mongoConverter.read(InitiativeConfig.class, config);
+        if (initiativeConfig.getStartDate() == null || initiativeConfig.getEndDate() == null) {
+            throw new IllegalArgumentException("initiativeConfig must define startDate and endDate");
+        }
+        if (initiativeConfig.getStartDate().isAfter(initiativeConfig.getEndDate())) {
+            throw new IllegalArgumentException("initiativeConfig startDate must not be after endDate");
         }
         for (String flag : List.of("dailyThreshold", "weeklyThreshold", "monthlyThreshold", "yearlyThreshold")) {
             if (config.containsKey(flag) && !Boolean.FALSE.equals(config.get(flag))) {
@@ -92,7 +104,8 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
         }
         Document productCaps = optional(config, "productTypeBudgetCents", Document.class);
         return new BarcodeRewardPolicy(new SnapshotId(initiativeId, updateDate.toInstant()), beneficiaryType,
-                value, productCaps == null ? null : decodeProductCaps(productCaps), countRange(config));
+                initiativeConfig.getStartDate(), initiativeConfig.getEndDate(), value,
+                productCaps == null ? null : decodeProductCaps(productCaps), countRange(config));
     }
 
     private static Map<String, Long> decodeProductCaps(Document productCaps) {

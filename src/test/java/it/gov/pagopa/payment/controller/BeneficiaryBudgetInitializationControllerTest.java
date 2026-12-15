@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -40,10 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(value = BeneficiaryBudgetInitializationControllerImpl.class,
-        excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class},
-        properties = {
-        "app.beneficiary-budget.initialization.enabled=true"
-})
+        excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class})
 @AutoConfigureMockMvc(addFilters = false)
 @Import({AppConfigurationProperties.class, BeneficiaryBudgetInitializationServiceImpl.class,
         PaymentErrorManagerConfig.class, ServiceExceptionConfig.class})
@@ -145,7 +143,8 @@ class BeneficiaryBudgetInitializationControllerTest {
 
     private void publishedPolicy(BeneficiaryType type, Instant revision) {
         when(policies.getPublishedPolicy("payment-demo")).thenReturn(
-                new BarcodeRewardPolicy(new SnapshotId("payment-demo", revision), type, BigDecimal.TEN, null, null));
+                new BarcodeRewardPolicy(new SnapshotId("payment-demo", revision), type, LocalDate.MIN, LocalDate.MAX,
+                        BigDecimal.TEN, null, null));
     }
 
     private static MockHttpServletRequestBuilder request(String body) {
