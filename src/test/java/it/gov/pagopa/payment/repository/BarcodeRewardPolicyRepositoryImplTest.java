@@ -128,6 +128,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
                 rule -> config(rule).put("initiativeRewardType", "CASHBACK"),
                 rule -> config(rule).remove("startDate"),
                 rule -> config(rule).remove("endDate"),
+                rule -> config(rule).put("startDate", true),
                 rule -> {
                     config(rule).put("startDate", bsonDate(END_DATE));
                     config(rule).put("endDate", bsonDate(START_DATE));

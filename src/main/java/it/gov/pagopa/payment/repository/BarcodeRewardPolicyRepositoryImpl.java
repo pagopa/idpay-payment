@@ -9,8 +9,10 @@ import it.gov.pagopa.payment.model.RewardRule;
 import lombok.RequiredArgsConstructor;
 import org.bson.Document;
 import org.bson.types.Decimal128;
+import org.springframework.core.convert.ConversionException;
 import org.springframework.data.mongodb.core.MongoOperations;
 import org.springframework.data.mongodb.core.convert.MongoConverter;
+import org.springframework.data.mapping.MappingException;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
@@ -55,7 +57,7 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
         }
         try {
             return decode(initiativeId, publishedRule);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ConversionException | MappingException e) {
             throw new IllegalStateException("Unsupported published barcode reward policy: " + e.getMessage(), e);
         }
     }
