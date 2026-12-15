@@ -145,9 +145,8 @@ class StandardBarcodeAuthorizationTransaction {
         if (cap == null || cap <= 0) {
             throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The stored voucher amount must be positive");
         }
-        // A preauthorization expectation is not a previously allocated reward.
         return BarcodeRewardEvaluator.evaluate(policy, enriched.getAmountCents(), enriched.getProductType(),
-                BarcodeBudgetService.toEvaluatorBudget(budget), new Voucher(cap), null);
+                BarcodeBudgetService.toEvaluatorBudget(budget), new Voucher(cap));
     }
 
     private BeneficiaryBudget allocate(Transaction payment, BeneficiaryBudget budget,
