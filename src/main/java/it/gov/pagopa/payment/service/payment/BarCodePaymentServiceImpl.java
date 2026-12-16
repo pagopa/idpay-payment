@@ -5,6 +5,7 @@ import it.gov.pagopa.payment.dto.PreviewPaymentResultDTO;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeAuthPaymentService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCaptureService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCreationService;
@@ -57,7 +58,7 @@ public class BarCodePaymentServiceImpl implements BarCodePaymentService {
 
 
     @Override
-    public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode mode) {
+    public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode) {
         return retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, mode);
     }
 

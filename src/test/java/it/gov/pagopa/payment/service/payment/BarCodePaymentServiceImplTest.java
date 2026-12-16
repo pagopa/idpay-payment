@@ -6,6 +6,7 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.entity.Transaction;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeAuthPaymentService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCaptureService;
@@ -146,9 +147,9 @@ class BarCodePaymentServiceImplTest {
         String initiativeId = "INITIATIVE_ID";
 
         TransactionBarCodeResponse trx = TransactionBarCodeResponseFaker.mockInstance(1);
-        when(retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode.LATEST)).thenReturn(trx);
+        when(retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, BarcodeRetrieveMode.LATEST)).thenReturn(trx);
 
-        TransactionBarCodeResponse result = barCodePaymentService.findNotAuthorized(userId, initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode.LATEST);
+        TransactionBarCodeResponse result = barCodePaymentService.findNotAuthorized(userId, initiativeId, BarcodeRetrieveMode.LATEST);
 
         Assertions.assertNotNull(result);
         Assertions.assertEquals(trx, result);

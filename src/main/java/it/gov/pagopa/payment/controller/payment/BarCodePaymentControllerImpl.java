@@ -12,6 +12,7 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.service.payment.BarCodePaymentService;
 import it.gov.pagopa.payment.service.pdf.PdfService;
@@ -136,7 +137,7 @@ public class BarCodePaymentControllerImpl implements BarCodePaymentController {
     @PerformanceLog(
             value = "BAR_CODE_RETRIEVE_PAYMENT",
             payloadBuilderBeanClass = TransactionBarCodeResponsePerfLoggerPayloadBuilder.class)
-    public TransactionBarCodeResponse retrievePayment(String initiativeId, String userId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode mode) {
+    public TransactionBarCodeResponse retrievePayment(String initiativeId, String userId, BarcodeRetrieveMode mode) {
         return barCodePaymentService.findNotAuthorized(userId, initiativeId, mode);
     }
 

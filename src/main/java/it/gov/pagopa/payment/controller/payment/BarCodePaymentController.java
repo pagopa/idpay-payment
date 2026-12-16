@@ -9,6 +9,7 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -72,7 +73,7 @@ public interface BarCodePaymentController {
     TransactionBarCodeResponse retrievePayment(
             @PathVariable("initiativeId") String initiativeId,
             @RequestHeader("x-user-id") String userId,
-            @RequestParam(value = "mode", required = false, defaultValue = "OLDEST") it.gov.pagopa.payment.enums.BarcodeRetrieveMode mode
+            @RequestParam(value = "mode", required = false, defaultValue = "OLDEST") BarcodeRetrieveMode mode
     );
 
     @PutMapping("/initiatives/{initiativeId}/bar-code/{trxCode}/capture")

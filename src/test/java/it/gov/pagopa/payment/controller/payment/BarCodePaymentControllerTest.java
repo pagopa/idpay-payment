@@ -11,6 +11,7 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.entity.Transaction;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
@@ -511,7 +512,7 @@ class BarCodePaymentControllerTest {
         String userId = "USER_ID";
         String initiativeId = "INITIATIVE_ID";
         TransactionBarCodeResponse txrResponse = TransactionBarCodeResponseFaker.mockInstance(1);
-        when(barCodePaymentService.findNotAuthorized(userId, initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode.OLDEST)).thenReturn(txrResponse);
+        when(barCodePaymentService.findNotAuthorized(userId, initiativeId, BarcodeRetrieveMode.OLDEST)).thenReturn(txrResponse);
 
         MvcResult result = mockMvc.perform(
                 get("/idpay/payment/initiatives/{initiativeId}/bar-code", initiativeId)
