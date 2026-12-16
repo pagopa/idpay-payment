@@ -530,6 +530,29 @@ class BarCodePaymentControllerTest {
     }
 
     @Test
+    void retrievePayment_latestMode_ok() throws Exception {
+        String userId = "USER_ID";
+        String initiativeId = "INITIATIVE_ID";
+        TransactionBarCodeResponse txrResponse = TransactionBarCodeResponseFaker.mockInstance(1);
+        when(barCodePaymentService.findNotAuthorized(userId, initiativeId, BarcodeRetrieveMode.LATEST)).thenReturn(txrResponse);
+
+        MvcResult result = mockMvc.perform(
+                get("/idpay/payment/initiatives/{initiativeId}/bar-code", initiativeId)
+                        .param("mode", "LATEST")
+                        .header("x-user-id", userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+        ).andExpect(status().isOk()).andReturn();
+
+        TransactionBarCodeResponse resultResponse = objectMapper.readValue(
+                result.getResponse().getContentAsString(),
+                TransactionBarCodeResponse.class);
+
+        Assertions.assertNotNull(resultResponse);
+        Assertions.assertEquals(txrResponse.getId(), resultResponse.getId());
+    }
+
+    @Test
     void createExtendedransaction() throws Exception {
         TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequestFaker.mockInstance(1);
 

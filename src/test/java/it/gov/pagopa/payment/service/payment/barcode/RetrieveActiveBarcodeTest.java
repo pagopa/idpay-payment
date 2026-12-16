@@ -1,9 +1,11 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
+import it.gov.pagopa.common.utils.CommonConstants;
 import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
@@ -82,6 +84,38 @@ class RetrieveActiveBarcodeTest {
 
         Assertions.assertEquals("No active transaction found for user", exception.getMessage());
         Assertions.assertEquals(PaymentConstants.ExceptionCode.TRX_NOT_FOUND_OR_EXPIRED, exception.getCode());
+    }
+
+    @Test
+    void findNotAuthorized_LatestMode_ReturnsMostRecentActiveCreated() {
+        mockInitiativeConfig(false, INITIATIVE_ID);
+        OffsetDateTime now = OffsetDateTime.now(CommonConstants.ZONEID).truncatedTo(ChronoUnit.SECONDS);
+        Transaction middle = buildCreatedVoucher("MIDDLE", now.minusMinutes(5), now.plusMinutes(10));
+        Transaction newest = buildCreatedVoucher("NEWEST", now.minusMinutes(1), now.plusMinutes(14));
+        Transaction oldest = buildCreatedVoucher("OLDEST", now.minusMinutes(10), now.plusMinutes(5));
+        Transaction expiredMoreRecent = buildCreatedVoucher("EXPIRED_RECENT", now, now.minusSeconds(1));
+
+        when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
+                .thenReturn(List.of(expiredMoreRecent, middle, newest, oldest));
+
+        TransactionBarCodeResponse latestResult = retrieveActiveBarcode.findNotAuthorized(USER_ID, INITIATIVE_ID, BarcodeRetrieveMode.LATEST);
+        TransactionBarCodeResponse oldestResult = retrieveActiveBarcode.findNotAuthorized(USER_ID, INITIATIVE_ID, BarcodeRetrieveMode.OLDEST);
+
+        Assertions.assertEquals("NEWEST", latestResult.getId());
+        Assertions.assertEquals(900L, latestResult.getTrxExpirationSeconds());
+        Assertions.assertEquals(newest.getTrxEndDate(), latestResult.getTrxEndDate());
+        Assertions.assertEquals("OLDEST", oldestResult.getId());
+    }
+
+    private static Transaction buildCreatedVoucher(String id, OffsetDateTime trxDate, OffsetDateTime trxEndDate) {
+        return Transaction.builder()
+                .id(id)
+                .trxDate(trxDate)
+                .trxEndDate(trxEndDate)
+                .status(SyncTrxStatus.CREATED)
+                .extendedAuthorization(false)
+                .voucherAmountCents(400L)
+                .build();
     }
 
     @Test
