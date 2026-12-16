@@ -71,7 +71,8 @@ public interface BarCodePaymentController {
     @ResponseStatus(code = HttpStatus.OK)
     TransactionBarCodeResponse retrievePayment(
             @PathVariable("initiativeId") String initiativeId,
-            @RequestHeader("x-user-id") String userId
+            @RequestHeader("x-user-id") String userId,
+            @RequestParam(value = "mode", required = false, defaultValue = "OLDEST") it.gov.pagopa.payment.enums.BarcodeRetrieveMode mode
     );
 
     @PutMapping("/initiatives/{initiativeId}/bar-code/{trxCode}/capture")

@@ -136,8 +136,8 @@ public class BarCodePaymentControllerImpl implements BarCodePaymentController {
     @PerformanceLog(
             value = "BAR_CODE_RETRIEVE_PAYMENT",
             payloadBuilderBeanClass = TransactionBarCodeResponsePerfLoggerPayloadBuilder.class)
-    public TransactionBarCodeResponse retrievePayment(String initiativeId, String userId) {
-        return barCodePaymentService.findOldestNotAuthorized(userId, initiativeId);
+    public TransactionBarCodeResponse retrievePayment(String initiativeId, String userId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode mode) {
+        return barCodePaymentService.findNotAuthorized(userId, initiativeId, mode);
     }
 
     @Override

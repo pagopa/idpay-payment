@@ -62,9 +62,9 @@ class RetrieveActiveBarcodeTest {
     }
 
     @Test
-    void findOldestNotAuthorized_UsesSavedExpiryForStandardVoucher() {
+    void findOldestNotAuthorized_ExpiredStandardVoucher_NotFound() {
         mockInitiativeConfig(false, INITIATIVE_ID);
-        OffsetDateTime trxDate = OffsetDateTime.parse("2026-10-03T11:46:01+02:00");
+        OffsetDateTime trxDate = OffsetDateTime.now().minusMinutes(30);
         Transaction transaction = Transaction.builder()
                 .id("VOUCHER_ID")
                 .trxDate(trxDate)
@@ -76,12 +76,12 @@ class RetrieveActiveBarcodeTest {
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
                 .thenReturn(List.of(transaction));
 
-        TransactionBarCodeResponse response = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
+        TransactionNotFoundOrExpiredException exception = Assertions.assertThrows(
+                TransactionNotFoundOrExpiredException.class,
+                () -> retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID));
 
-        Assertions.assertEquals(transaction.getId(), response.getId());
-        Assertions.assertEquals(900L, response.getTrxExpirationSeconds());
-        Assertions.assertEquals(transaction.getTrxEndDate(), response.getTrxEndDate());
-        Assertions.assertEquals(400L, response.getResidualBudgetCents());
+        Assertions.assertEquals("No active transaction found for user", exception.getMessage());
+        Assertions.assertEquals(PaymentConstants.ExceptionCode.TRX_NOT_FOUND_OR_EXPIRED, exception.getCode());
     }
 
     @Test

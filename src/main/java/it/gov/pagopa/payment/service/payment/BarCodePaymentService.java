@@ -16,7 +16,7 @@ public interface BarCodePaymentService {
 
     PreviewPaymentResultDTO previewPayment(String initiativeId, String trxCode, Map<String, String> additionalProperties, Long amountCents);
 
-    TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId);
+    TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode mode);
 
     TransactionBarCodeResponse capturePayment(String initiativeId, String trxCode, String merchantId, String pointOfSaleId, String acquirerId);
 

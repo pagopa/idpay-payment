@@ -1,8 +1,10 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
+import it.gov.pagopa.common.utils.CommonConstants;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
@@ -15,6 +17,7 @@ import it.gov.pagopa.payment.utils.Utilities;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,12 +42,14 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     }
 
     @Override
-    public TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
+    public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode) {
+        boolean latestMode = mode == BarcodeRetrieveMode.LATEST;
+        OffsetDateTime now = OffsetDateTime.now(CommonConstants.ZONEID);
         List<Transaction> transactions = transactionRepository.findByUserIdAndInitiativeIdAndChannel(userId, initiativeId, TRX_CHANNEL_BARCODE);
 
         Long initiativeMaxTrxNumber = getMaxTrxNumberForInitiative(initiativeId);
 
-        Transaction latest = null;
+        Transaction selected = null;
         long usedCounter = 0L;
 
         for (Transaction trx : transactions) {
@@ -58,16 +63,24 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
             }
 
             if (status == SyncTrxStatus.CREATED
-                    && (latest == null || trx.getTrxDate().isBefore(latest.getTrxDate()))) {
-                latest = trx;
+                    && !isExpired(trx, now)
+                    && (selected == null
+                    || (latestMode
+                            ? trx.getTrxDate().isAfter(selected.getTrxDate())
+                            : trx.getTrxDate().isBefore(selected.getTrxDate())))) {
+                selected = trx;
             }
         }
 
-        if (latest == null) {
+        if (selected == null) {
             throw new TransactionNotFoundOrExpiredException(NO_ACTIVE_TRANSACTION_FOUND_FOR_USER);
         }
 
-        return transactionMapper.activeBarCodeToTransactionResponse(latest);
+        return transactionMapper.activeBarCodeToTransactionResponse(selected);
+    }
+
+    private static boolean isExpired(Transaction trx, OffsetDateTime now) {
+        return trx.getTrxEndDate() != null && trx.getTrxEndDate().isBefore(now);
     }
 
     private Long getMaxTrxNumberForInitiative(String initiativeId) {

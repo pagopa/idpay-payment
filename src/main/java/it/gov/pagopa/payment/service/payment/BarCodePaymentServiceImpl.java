@@ -57,8 +57,8 @@ public class BarCodePaymentServiceImpl implements BarCodePaymentService {
 
 
     @Override
-    public TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
-        return retrieveActiveBarcode.findOldestNotAuthorized(userId, initiativeId);
+    public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode mode) {
+        return retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, mode);
     }
 
     @Override

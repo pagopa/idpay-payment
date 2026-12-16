@@ -146,9 +146,9 @@ class BarCodePaymentServiceImplTest {
         String initiativeId = "INITIATIVE_ID";
 
         TransactionBarCodeResponse trx = TransactionBarCodeResponseFaker.mockInstance(1);
-        when(retrieveActiveBarcode.findOldestNotAuthorized(userId, initiativeId)).thenReturn(trx);
+        when(retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode.LATEST)).thenReturn(trx);
 
-        TransactionBarCodeResponse result = barCodePaymentService.findOldestNotAuthorized(userId, initiativeId);
+        TransactionBarCodeResponse result = barCodePaymentService.findNotAuthorized(userId, initiativeId, it.gov.pagopa.payment.enums.BarcodeRetrieveMode.LATEST);
 
         Assertions.assertNotNull(result);
         Assertions.assertEquals(trx, result);
