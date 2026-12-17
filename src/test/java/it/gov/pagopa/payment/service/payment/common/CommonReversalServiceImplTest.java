@@ -128,6 +128,22 @@ class CommonReversalServiceImplTest {
     }
 
     @Test
+    void testRevokedTransactionCannotBeReversed() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "credit_note.pdf", "application/pdf", "content".getBytes());
+        Transaction transaction = createDummyTransaction(SyncTrxStatus.REVOKED, MERCHANT_ID, POS_ID);
+        when(transactionRepositoryMock.findById(TRX_ID)).thenReturn(Optional.of(transaction));
+
+        assertThrows(OperationNotAllowedException.class, () ->
+                commonReversalService.reversalTransaction(
+                        INITIATIVE_ID, TRX_ID, MERCHANT_ID, file, DOC_NUMBER));
+
+        verify(fileStorageClientMock, never()).upload(any(InputStream.class), anyString(), any());
+        verify(transactionRepositoryMock, never()).save(any());
+        verify(auditUtilitiesMock).logErrorReversalTransaction(TRX_ID, MERCHANT_ID);
+    }
+
+    @Test
     void testReversalTransaction_InvalidFileExtension() {
         // Given
         MockMultipartFile file = new MockMultipartFile("file", "invalid_file.exe", "application/octet-stream", "content".getBytes());

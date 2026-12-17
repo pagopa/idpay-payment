@@ -41,6 +41,11 @@ public class BarCodePaymentServiceImpl implements BarCodePaymentService {
     }
 
     @Override
+    public TransactionBarCodeResponse createLegacyTransaction(TransactionBarCodeCreationRequest request, String userId) {
+        return barCodeCreationService.createLegacyTransaction(request, RewardConstants.TRX_CHANNEL_BARCODE, userId);
+    }
+
+    @Override
     public AuthPaymentDTO authPayment(String initiativeId, String trxCode, AuthBarCodePaymentDTO authBarCodePaymentDTO, String merchantId, String pointOfSaleId, String acquirerId) {
         return barCodeAuthPaymentService.authPayment(initiativeId, trxCode, authBarCodePaymentDTO, merchantId, pointOfSaleId, acquirerId);
     }

@@ -62,6 +62,29 @@ class RetrieveActiveBarcodeTest {
     }
 
     @Test
+    void findOldestNotAuthorized_UsesSavedExpiryForStandardVoucher() {
+        mockInitiativeConfig(false, INITIATIVE_ID);
+        OffsetDateTime trxDate = OffsetDateTime.parse("2026-10-03T11:46:01+02:00");
+        Transaction transaction = Transaction.builder()
+                .id("VOUCHER_ID")
+                .trxDate(trxDate)
+                .trxEndDate(trxDate.plusMinutes(15))
+                .status(SyncTrxStatus.CREATED)
+                .extendedAuthorization(false)
+                .voucherAmountCents(400L)
+                .build();
+        when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
+                .thenReturn(List.of(transaction));
+
+        TransactionBarCodeResponse response = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
+
+        Assertions.assertEquals(transaction.getId(), response.getId());
+        Assertions.assertEquals(900L, response.getTrxExpirationSeconds());
+        Assertions.assertEquals(transaction.getTrxEndDate(), response.getTrxEndDate());
+        Assertions.assertEquals(400L, response.getResidualBudgetCents());
+    }
+
+    @Test
     void findOldestNotAuthorized_NotFoundInDB() {
         // Given
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
@@ -114,8 +137,7 @@ class RetrieveActiveBarcodeTest {
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
                 .thenReturn(List.of(trx1, trx2, trx3));
 
-        TransactionBarCodeResponse trxExpected = transactionMapper.transactionToTransactionBarCodeResponse(trx2);
-        trxExpected.setResidualBudgetCents(trxExpected.getVoucherAmountCents());
+        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trx2);
 
         //When
         TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
@@ -145,8 +167,7 @@ class RetrieveActiveBarcodeTest {
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
                 .thenReturn(List.of(trxCancelled1, trxCancelled2, trxCreated));
 
-        TransactionBarCodeResponse trxExpected = transactionMapper.transactionToTransactionBarCodeResponse(trxCreated);
-        trxExpected.setResidualBudgetCents(trxExpected.getVoucherAmountCents());
+        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trxCreated);
 
         //When
         TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
@@ -168,8 +189,7 @@ class RetrieveActiveBarcodeTest {
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
                 .thenReturn(List.of(trxAuth, trxCreated));
 
-        TransactionBarCodeResponse trxExpected = transactionMapper.transactionToTransactionBarCodeResponse(trxCreated);
-        trxExpected.setResidualBudgetCents(trxExpected.getVoucherAmountCents());
+        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trxCreated);
 
         //When
         TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
@@ -197,8 +217,7 @@ class RetrieveActiveBarcodeTest {
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
                 .thenReturn(List.of(trxAuth1, trxAuth2, trxAuth3, trxAuth4, trxCreated));
 
-        TransactionBarCodeResponse trxExpected = transactionMapper.transactionToTransactionBarCodeResponse(trxCreated);
-        trxExpected.setResidualBudgetCents(trxExpected.getVoucherAmountCents());
+        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trxCreated);
 
         //When
         TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
@@ -256,8 +275,7 @@ class RetrieveActiveBarcodeTest {
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
                 .thenReturn(List.of(trxAuth1, trxAuth2, trxCreated));
 
-        TransactionBarCodeResponse trxExpected = transactionMapper.transactionToTransactionBarCodeResponse(trxCreated);
-        trxExpected.setResidualBudgetCents(trxExpected.getVoucherAmountCents());
+        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trxCreated);
 
         //When
         TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
@@ -284,8 +302,7 @@ class RetrieveActiveBarcodeTest {
         when(transactionRepository.findByUserIdAndInitiativeIdAndChannel(USER_ID, INITIATIVE_ID, TRX_CHANNEL_BARCODE))
                 .thenReturn(List.of(trxAuth1, trxAuth2, trxCreated));
 
-        TransactionBarCodeResponse trxExpected = transactionMapper.transactionToTransactionBarCodeResponse(trxCreated);
-        trxExpected.setResidualBudgetCents(trxExpected.getVoucherAmountCents());
+        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trxCreated);
 
         //When
         TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);

@@ -1,15 +1,20 @@
 package it.gov.pagopa.common.web.exception;
 
 import it.gov.pagopa.common.web.dto.ErrorDTO;
+import it.gov.pagopa.payment.constants.PaymentConstants;
+import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.utils.Utilities;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.Optional;
 
@@ -35,6 +40,13 @@ public class ErrorManager {
       if (error instanceof ClientExceptionWithBody clientExceptionWithBody){
         httpStatus=clientExceptionWithBody.getHttpStatus();
         errorDTO = new ErrorDTO(clientExceptionWithBody.getCode(),  error.getMessage());
+      }
+      else if (error instanceof HttpMessageNotReadableException
+              && HttpMethod.POST.matches(request.getMethod())
+              && PaymentConstants.BARCODE_CREATION_V2.equals(request.getHeader(PaymentConstants.API_VERSION_HEADER))
+              && "/idpay/payment/bar-code".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))) {
+        httpStatus = HttpStatus.BAD_REQUEST;
+        errorDTO = new ErrorDTO(ExceptionCode.PAYMENT_INVALID_REQUEST, "Invalid barcode creation request body");
       }
       else {
         httpStatus=HttpStatus.INTERNAL_SERVER_ERROR;

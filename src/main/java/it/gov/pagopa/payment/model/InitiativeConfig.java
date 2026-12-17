@@ -22,6 +22,8 @@ public class InitiativeConfig {
     private InitiativeRewardType initiativeRewardType;
     private InitiativeTrxConditions trxRule;
     private Integer voucherDurationDays;
+    private Boolean dynamicVoucherEnabled;
+    private Integer authorizationExpirationMinutes;
     private String pdfVoucherTemplate;
     private String pdfLogoURL;
 

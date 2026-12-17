@@ -63,13 +63,11 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
             }
         }
 
-        if(null != latest) {
-            latest.setAmountCents(latest.getVoucherAmountCents());
-        } else {
+        if (latest == null) {
             throw new TransactionNotFoundOrExpiredException(NO_ACTIVE_TRANSACTION_FOUND_FOR_USER);
         }
 
-        return transactionMapper.transactionBarCodeToTransactionResponse(latest);
+        return transactionMapper.activeBarCodeToTransactionResponse(latest);
     }
 
     private Long getMaxTrxNumberForInitiative(String initiativeId) {

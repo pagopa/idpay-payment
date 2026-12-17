@@ -10,6 +10,7 @@ import java.util.Map;
 public interface BarCodePaymentService {
 
     TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest trxBRCodeCreationRequest, String userId);
+    TransactionBarCodeResponse createLegacyTransaction(TransactionBarCodeCreationRequest request, String userId);
 
     AuthPaymentDTO authPayment(String initiativeId, String trxCode, AuthBarCodePaymentDTO authBarCodePayment, String merchantId, String pointOfSaleId, String acquirerId);
 

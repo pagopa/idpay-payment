@@ -9,6 +9,7 @@ import it.gov.pagopa.payment.dto.PreviewPaymentResultDTO;
 import it.gov.pagopa.payment.dto.ReportDTO;
 import it.gov.pagopa.payment.dto.ReportDTOWithTrxCode;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
+import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
@@ -28,6 +29,9 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
+import static it.gov.pagopa.payment.constants.PaymentConstants.BARCODE_CREATION_V2;
+import static it.gov.pagopa.payment.constants.PaymentConstants.PREVIEW_PAYMENT_V2;
+import static it.gov.pagopa.payment.constants.PaymentConstants.PREVIEW_PAYMENT_V3;
 import static it.gov.pagopa.payment.utils.Utilities.sanitizeString;
 
 @Slf4j
@@ -46,9 +50,29 @@ public class BarCodePaymentControllerImpl implements BarCodePaymentController {
     @PerformanceLog(
             value = "BAR_CODE_CREATE_TRANSACTION",
             payloadBuilderBeanClass = TransactionBarCodeResponsePerfLoggerPayloadBuilder.class)
-    public TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, String userId) {
+    public TransactionBarCodeResponse createTransaction(TransactionBarCodeCreationRequest request, String userId, String apiVersion) {
+        if (apiVersion != null) {
+            validateBarcodeCreationVersion(apiVersion, "v1");
+        }
         log.info("[BAR_CODE_CREATE_TRANSACTION] The user {} is creating a transaction", Utilities.sanitizeString(userId));
-        return barCodePaymentService.createTransaction(trxBarCodeCreationRequest, userId);
+        return barCodePaymentService.createLegacyTransaction(request, userId);
+    }
+
+    @Override
+    @PerformanceLog(
+            value = "BAR_CODE_CREATE_TRANSACTION",
+            payloadBuilderBeanClass = TransactionBarCodeResponsePerfLoggerPayloadBuilder.class)
+    public TransactionBarCodeResponse createTransactionV2(StandardBarCodeCreationRequest request, String userId, String apiVersion) {
+        validateBarcodeCreationVersion(apiVersion, BARCODE_CREATION_V2);
+        log.info("[BAR_CODE_CREATE_TRANSACTION] The user {} is creating a transaction", Utilities.sanitizeString(userId));
+        return barCodePaymentService.createTransaction(
+                new TransactionBarCodeCreationRequest(request.initiativeId(), request.voucherAmountCents()), userId);
+    }
+
+    private static void validateBarcodeCreationVersion(String apiVersion, String supportedVersion) {
+        if (!supportedVersion.equals(apiVersion)) {
+            throw new TransactionInvalidException(PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST, "Unsupported X-API-Version for barcode creation");
+        }
     }
 
     @Override
@@ -65,13 +89,47 @@ public class BarCodePaymentControllerImpl implements BarCodePaymentController {
     @PerformanceLog(
             value = "BAR_CODE_PREVIEW_PAYMENT",
             payloadBuilderBeanClass = PreviewPaymentResponseV2DTOPerfLoggerPayloadBuilder.class)
-    public PreviewPaymentResponseDTO previewPayment(String initiativeId, String trxCode, PreviewPaymentRequestDTO previewPaymentRequestDTO) {
+    public PreviewPaymentResponseDTO previewPayment(
+            String initiativeId,
+            String trxCode,
+            PreviewPaymentRequestDTO previewPaymentRequestDTO,
+            String apiVersion) {
+        if (apiVersion != null && !PREVIEW_PAYMENT_V2.equals(apiVersion)) {
+            throw new TransactionInvalidException(
+                    PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST,
+                    "Unsupported X-API-Version for preview payment");
+        }
+        return previewPayment(initiativeId, trxCode, previewPaymentRequestDTO, false);
+    }
+
+    @Override
+    @PerformanceLog(
+            value = "BAR_CODE_PREVIEW_PAYMENT",
+            payloadBuilderBeanClass = PreviewPaymentResponseV2DTOPerfLoggerPayloadBuilder.class)
+    public PreviewPaymentResponseDTO previewPaymentV3(
+            String initiativeId,
+            String trxCode,
+            PreviewPaymentRequestDTO previewPaymentRequestDTO,
+            String apiVersion) {
+        if (!PREVIEW_PAYMENT_V3.equals(apiVersion)) {
+            throw new TransactionInvalidException(
+                    PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST,
+                    "Unsupported X-API-Version for preview payment");
+        }
+        return previewPayment(initiativeId, trxCode, previewPaymentRequestDTO, true);
+    }
+
+    private PreviewPaymentResponseDTO previewPayment(
+            String initiativeId,
+            String trxCode,
+            PreviewPaymentRequestDTO previewPaymentRequestDTO,
+            boolean includeTrxEndDate) {
         final String sanitizedInitiativeId = sanitizeString(initiativeId);
         final String sanitizedTrxCode = sanitizeString(trxCode);
         final long amountCents = validatePreviewAmount(previewPaymentRequestDTO.getAmountCents());
         PreviewPaymentResultDTO previewPaymentResult = barCodePaymentService.previewPayment(
                 sanitizedInitiativeId, sanitizedTrxCode, previewPaymentRequestDTO.getAdditionalProperties(), amountCents);
-        return mapPreviewPaymentV2(previewPaymentResult);
+        return mapPreviewPayment(previewPaymentResult, includeTrxEndDate);
     }
 
     @Override
@@ -163,10 +221,13 @@ public class BarCodePaymentControllerImpl implements BarCodePaymentController {
     }
 
 
-    private PreviewPaymentResponseDTO mapPreviewPaymentV2(PreviewPaymentResultDTO previewPaymentResult) {
+    private PreviewPaymentResponseDTO mapPreviewPayment(
+            PreviewPaymentResultDTO previewPaymentResult,
+            boolean includeTrxEndDate) {
         return PreviewPaymentResponseDTO.builder()
                 .trxCode(previewPaymentResult.getTrxCode())
                 .trxDate(previewPaymentResult.getTrxDate())
+                .trxEndDate(includeTrxEndDate ? previewPaymentResult.getTrxEndDate() : null)
                 .status(previewPaymentResult.getStatus())
                 .originalAmountCents(previewPaymentResult.getOriginalAmountCents())
                 .rewardCents(previewPaymentResult.getRewardCents())

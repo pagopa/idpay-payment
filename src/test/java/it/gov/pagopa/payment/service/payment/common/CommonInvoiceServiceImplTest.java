@@ -148,6 +148,26 @@ class CommonInvoiceServiceImplTest {
     }
 
     @Test
+    void testRevokedTransactionCannotReplaceInvoice() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "test_invoice.pdf", "application/pdf", "content".getBytes());
+        Transaction transaction = createDummyTransaction(SyncTrxStatus.REVOKED, MERCHANT_ID, POS_ID);
+        transaction.setInvoiceData(InvoiceData.builder()
+                .filename("old_invoice.pdf")
+                .docNumber("OLD_DOC")
+                .build());
+        when(transactionRepositoryMock.findById(TRX_ID)).thenReturn(Optional.of(transaction));
+
+        assertThrows(OperationNotAllowedException.class, () ->
+                commonInvoiceService.invoiceTransaction(
+                        INITIATIVE_ID, TRX_ID, MERCHANT_ID, file, DOC_NUMBER));
+
+        verify(fileStorageClientMock, never()).upload(any(), anyString(), any());
+        verify(invoiceTransactionRepositoryMock, never()).updateInvoiceAndCreateEvent(any());
+        verify(auditUtilitiesMock).logErrorInvoiceTransaction(TRX_ID, MERCHANT_ID);
+    }
+
+    @Test
     void testInvoiceTransaction_Success_WithPosFetch(){
         // Given
         MockMultipartFile file = new MockMultipartFile("file", "test_invoice.pdf", "application/pdf", "content".getBytes());

@@ -3,6 +3,7 @@ package it.gov.pagopa.payment.dto.mapper;
 import it.gov.pagopa.payment.dto.PointOfSaleTransactionDTO;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.model.InvoiceData;
 import it.gov.pagopa.payment.service.PDVService;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import it.gov.pagopa.payment.utils.RewardConstants;
@@ -100,5 +101,17 @@ class PointOfSaleTransactionMapperTest {
 
         verifyNoInteractions(transactionMapper);
         verifyNoInteractions(pdvService);
+    }
+
+    @Test
+    void testToPointOfSaleTransactionDTO_RevokedTransactionIncludesInvoiceData() {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
+        InvoiceData invoiceData = new InvoiceData("invoice.pdf", "DOC001");
+        trx.setInvoiceData(invoiceData);
+
+        PointOfSaleTransactionDTO result = mapper.toPointOfSaleTransactionDTO(trx, "fiscalCode");
+
+        assertEquals("REVOKED", result.getStatus());
+        assertEquals(invoiceData, result.getInvoiceData());
     }
 }
