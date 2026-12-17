@@ -15,6 +15,9 @@ import it.gov.pagopa.payment.repository.RewardRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.utils.Utilities;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -22,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 
@@ -29,7 +33,8 @@ import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 @Service
 public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     public static final String NO_ACTIVE_TRANSACTION_FOUND_FOR_USER = "No active transaction found for user";
-    private static final List<SyncTrxStatus> ACTIVE_TRX_STATUSES = List.of(SyncTrxStatus.AUTHORIZED, SyncTrxStatus.CAPTURED, SyncTrxStatus.INVOICED, SyncTrxStatus.REWARDED);
+    private static final String TRX_DATE_FIELD = "trxDate";
+    private static final List<SyncTrxStatus> USED_TRX_STATUSES = List.of(SyncTrxStatus.AUTHORIZED, SyncTrxStatus.CAPTURED, SyncTrxStatus.INVOICED, SyncTrxStatus.REWARDED, SyncTrxStatus.REVOKED);
     private final Map<String, Optional<Long>> initiativeMaxTrxAllowedCache = new ConcurrentHashMap<>();
     private final TransactionRepository transactionRepository;
     private final TransactionMapper transactionMapper;
@@ -43,60 +48,52 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
 
     @Override
     public TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
-        return findActiveBarcode(userId, initiativeId, BarcodeRetrieveMode.OLDEST, false);
+        return findActiveBarcode(userId, initiativeId, BarcodeRetrieveMode.OLDEST,
+                page -> transactionRepository.findByUserIdAndInitiativeIdAndChannelAndStatus(
+                        userId, initiativeId, TRX_CHANNEL_BARCODE, SyncTrxStatus.CREATED, page));
     }
 
     @Override
     public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode) {
-        return findActiveBarcode(userId, initiativeId, mode, true);
+        return findActiveBarcode(userId, initiativeId, mode,
+                page -> transactionRepository.findNotExpiredByUserIdAndInitiativeIdAndChannelAndStatus(
+                        userId, initiativeId, TRX_CHANNEL_BARCODE, SyncTrxStatus.CREATED,
+                        OffsetDateTime.now(CommonConstants.ZONEID), page));
     }
 
+    /**
+     * Shared selection flow: checks the authorization limit, then runs the version-specific
+     * candidate query (evaluated after the limit check, so "now" is acquired after the reads)
+     * limited to the first CREATED transaction ordered by trxDate.
+     */
     private TransactionBarCodeResponse findActiveBarcode(
             String userId,
             String initiativeId,
             BarcodeRetrieveMode mode,
-            boolean excludeExpired) {
-        List<Transaction> transactions = transactionRepository.findByUserIdAndInitiativeIdAndChannel(userId, initiativeId, TRX_CHANNEL_BARCODE);
+            Function<Pageable, List<Transaction>> candidateQuery) {
+        checkMaxAuthorizations(userId, initiativeId);
 
+        Pageable firstByTrxDate = PageRequest.of(0, 1, Sort.by(
+                mode == BarcodeRetrieveMode.LATEST ? Sort.Direction.DESC : Sort.Direction.ASC,
+                TRX_DATE_FIELD));
+
+        return candidateQuery.apply(firstByTrxDate).stream()
+                .findFirst()
+                .map(transactionMapper::activeBarCodeToTransactionResponse)
+                .orElseThrow(() -> new TransactionNotFoundOrExpiredException(NO_ACTIVE_TRANSACTION_FOUND_FOR_USER));
+    }
+
+    private void checkMaxAuthorizations(String userId, String initiativeId) {
         Long initiativeMaxTrxNumber = getMaxTrxNumberForInitiative(initiativeId);
-        OffsetDateTime now = excludeExpired ? OffsetDateTime.now(CommonConstants.ZONEID) : null;
-
-        Transaction selected = null;
-        long usedCounter = 0L;
-
-        for (Transaction trx : transactions) {
-            SyncTrxStatus status = trx.getStatus();
-
-            if (initiativeMaxTrxNumber != null
-                    && ACTIVE_TRX_STATUSES.contains(status)
-                    && ++usedCounter >= initiativeMaxTrxNumber) {
-                throw new TransactionAlreadyAuthorizedException("The maximum number of transaction authorizations (%d) has been reached".formatted(initiativeMaxTrxNumber));
-            }
-
-            if (isEligibleCreated(trx, now) && isBetterCandidate(trx, selected, mode)) {
-                selected = trx;
-            }
+        if (initiativeMaxTrxNumber == null) {
+            return;
         }
 
-        if (selected == null) {
-            throw new TransactionNotFoundOrExpiredException(NO_ACTIVE_TRANSACTION_FOUND_FOR_USER);
+        long usedCounter = transactionRepository.countByUserIdAndInitiativeIdAndChannelAndStatusIn(
+                userId, initiativeId, TRX_CHANNEL_BARCODE, USED_TRX_STATUSES);
+        if (usedCounter > 0 && usedCounter >= initiativeMaxTrxNumber) {
+            throw new TransactionAlreadyAuthorizedException("The maximum number of transaction authorizations (%d) has been reached".formatted(initiativeMaxTrxNumber));
         }
-
-        return transactionMapper.activeBarCodeToTransactionResponse(selected);
-    }
-
-    private static boolean isEligibleCreated(Transaction trx, OffsetDateTime now) {
-        return trx.getStatus() == SyncTrxStatus.CREATED
-                && (now == null || trx.getTrxEndDate() == null || !trx.getTrxEndDate().isBefore(now));
-    }
-
-    private static boolean isBetterCandidate(Transaction candidate, Transaction current, BarcodeRetrieveMode mode) {
-        if (current == null) {
-            return true;
-        }
-        return mode == BarcodeRetrieveMode.LATEST
-                ? candidate.getTrxDate().isAfter(current.getTrxDate())
-                : candidate.getTrxDate().isBefore(current.getTrxDate());
     }
 
     private Long getMaxTrxNumberForInitiative(String initiativeId) {

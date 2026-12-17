@@ -29,6 +29,19 @@ public interface TransactionRepository extends JpaRepository<Transaction, String
     Optional<Transaction> findByIdAndMerchantIdAndStatusIn(String id, String merchantId, Collection<SyncTrxStatus> statuses);
     Optional<Transaction> findByIdAndPointOfSaleIdAndStatusIn(String id, String pointOfSaleId, Collection<SyncTrxStatus> statuses);
     List<Transaction> findByUserIdAndInitiativeIdAndChannel(String userId, String initiativeId, String channel);
+    long countByUserIdAndInitiativeIdAndChannelAndStatusIn(
+            String userId,
+            String initiativeId,
+            String channel,
+            Collection<SyncTrxStatus> statuses);
+
+    List<Transaction> findByUserIdAndInitiativeIdAndChannelAndStatus(
+            String userId,
+            String initiativeId,
+            String channel,
+            SyncTrxStatus status, Pageable pageable
+    );
+
     List<Transaction> findByUserIdAndInitiativeIdAndStatusAndExtendedAuthorizationNot(
             String userId,
             String initiativeId,
