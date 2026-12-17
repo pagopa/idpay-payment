@@ -42,12 +42,24 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     }
 
     @Override
+    public TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
+        return findActiveBarcode(userId, initiativeId, BarcodeRetrieveMode.OLDEST, false);
+    }
+
+    @Override
     public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode) {
-        boolean latestMode = mode == BarcodeRetrieveMode.LATEST;
-        OffsetDateTime now = OffsetDateTime.now(CommonConstants.ZONEID);
+        return findActiveBarcode(userId, initiativeId, mode, true);
+    }
+
+    private TransactionBarCodeResponse findActiveBarcode(
+            String userId,
+            String initiativeId,
+            BarcodeRetrieveMode mode,
+            boolean excludeExpired) {
         List<Transaction> transactions = transactionRepository.findByUserIdAndInitiativeIdAndChannel(userId, initiativeId, TRX_CHANNEL_BARCODE);
 
         Long initiativeMaxTrxNumber = getMaxTrxNumberForInitiative(initiativeId);
+        OffsetDateTime now = excludeExpired ? OffsetDateTime.now(CommonConstants.ZONEID) : null;
 
         Transaction selected = null;
         long usedCounter = 0L;
@@ -59,15 +71,9 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
                     && ACTIVE_TRX_STATUSES.contains(status)
                     && ++usedCounter >= initiativeMaxTrxNumber) {
                 throw new TransactionAlreadyAuthorizedException("The maximum number of transaction authorizations (%d) has been reached".formatted(initiativeMaxTrxNumber));
-
             }
 
-            if (status == SyncTrxStatus.CREATED
-                    && !isExpired(trx, now)
-                    && (selected == null
-                    || (latestMode
-                            ? trx.getTrxDate().isAfter(selected.getTrxDate())
-                            : trx.getTrxDate().isBefore(selected.getTrxDate())))) {
+            if (isEligibleCreated(trx, now) && isBetterCandidate(trx, selected, mode)) {
                 selected = trx;
             }
         }
@@ -79,8 +85,18 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
         return transactionMapper.activeBarCodeToTransactionResponse(selected);
     }
 
-    private static boolean isExpired(Transaction trx, OffsetDateTime now) {
-        return trx.getTrxEndDate() != null && trx.getTrxEndDate().isBefore(now);
+    private static boolean isEligibleCreated(Transaction trx, OffsetDateTime now) {
+        return trx.getStatus() == SyncTrxStatus.CREATED
+                && (now == null || trx.getTrxEndDate() == null || !trx.getTrxEndDate().isBefore(now));
+    }
+
+    private static boolean isBetterCandidate(Transaction candidate, Transaction current, BarcodeRetrieveMode mode) {
+        if (current == null) {
+            return true;
+        }
+        return mode == BarcodeRetrieveMode.LATEST
+                ? candidate.getTrxDate().isAfter(current.getTrxDate())
+                : candidate.getTrxDate().isBefore(current.getTrxDate());
     }
 
     private Long getMaxTrxNumberForInitiative(String initiativeId) {

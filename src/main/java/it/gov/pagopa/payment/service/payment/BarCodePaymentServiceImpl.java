@@ -1,11 +1,13 @@
 package it.gov.pagopa.payment.service.payment;
 
+import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.PreviewPaymentResultDTO;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
+import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeAuthPaymentService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCaptureService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCreationService;
@@ -58,8 +60,17 @@ public class BarCodePaymentServiceImpl implements BarCodePaymentService {
 
 
     @Override
-    public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode) {
-        return retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, mode);
+    public TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
+        return retrieveActiveBarcode.findOldestNotAuthorized(userId, initiativeId);
+    }
+
+    @Override
+    public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, String mode) {
+        BarcodeRetrieveMode retrieveMode = BarcodeRetrieveMode.fromValue(mode)
+                .orElseThrow(() -> new TransactionInvalidException(
+                        PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST,
+                        "Unsupported mode parameter for barcode retrieve"));
+        return retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, retrieveMode);
     }
 
     @Override

@@ -5,7 +5,6 @@ import it.gov.pagopa.payment.dto.PreviewPaymentResultDTO;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
-import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 
 import java.util.Map;
 
@@ -18,7 +17,9 @@ public interface BarCodePaymentService {
 
     PreviewPaymentResultDTO previewPayment(String initiativeId, String trxCode, Map<String, String> additionalProperties, Long amountCents);
 
-    TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode);
+    TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId);
+
+    TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, String mode);
 
     TransactionBarCodeResponse capturePayment(String initiativeId, String trxCode, String merchantId, String pointOfSaleId, String acquirerId);
 

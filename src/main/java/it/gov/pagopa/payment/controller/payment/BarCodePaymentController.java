@@ -9,7 +9,6 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
-import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 import static it.gov.pagopa.payment.constants.PaymentConstants.API_VERSION_HEADER;
 import static it.gov.pagopa.payment.constants.PaymentConstants.BARCODE_CREATION_V2;
+import static it.gov.pagopa.payment.constants.PaymentConstants.BARCODE_RETRIEVE_V2;
 import static it.gov.pagopa.payment.constants.PaymentConstants.PREVIEW_PAYMENT_V3;
 
 @RequestMapping("/idpay/payment")
@@ -73,7 +73,16 @@ public interface BarCodePaymentController {
     TransactionBarCodeResponse retrievePayment(
             @PathVariable("initiativeId") String initiativeId,
             @RequestHeader("x-user-id") String userId,
-            @RequestParam(value = "mode", required = false, defaultValue = "OLDEST") BarcodeRetrieveMode mode
+            @RequestHeader(value = API_VERSION_HEADER, required = false) String apiVersion
+    );
+
+    @GetMapping(value = "/initiatives/{initiativeId}/bar-code", headers = API_VERSION_HEADER + "=" + BARCODE_RETRIEVE_V2)
+    @ResponseStatus(code = HttpStatus.OK)
+    TransactionBarCodeResponse retrievePaymentV2(
+            @PathVariable("initiativeId") String initiativeId,
+            @RequestHeader("x-user-id") String userId,
+            @RequestHeader(API_VERSION_HEADER) String apiVersion,
+            @RequestParam(value = "mode", required = false, defaultValue = "OLDEST") String mode
     );
 
     @PutMapping("/initiatives/{initiativeId}/bar-code/{trxCode}/capture")

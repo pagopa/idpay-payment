@@ -4,10 +4,8 @@ import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 
 public interface RetrieveActiveBarcode {
-    TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode);
+    TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId);
 
-    default TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
-        return findNotAuthorized(userId, initiativeId, BarcodeRetrieveMode.OLDEST);
-    }
+    TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode);
 
 }
