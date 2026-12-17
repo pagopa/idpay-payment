@@ -21,6 +21,8 @@ import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import it.gov.pagopa.payment.utils.RewardConstants;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -173,11 +175,12 @@ class BarCodePaymentServiceImplTest {
         Assertions.assertEquals(trx, result);
     }
 
-    @Test
-    void findNotAuthorized_invalidMode_ko() {
+    @ParameterizedTest
+    @ValueSource(strings = {"INVALID", "", "oldest"})
+    void findNotAuthorized_invalidMode_ko(String mode) {
         TransactionInvalidException ex = Assertions.assertThrows(
                 TransactionInvalidException.class,
-                () -> barCodePaymentService.findNotAuthorized("USER_ID", "INITIATIVE_ID", "INVALID"));
+                () -> barCodePaymentService.findNotAuthorized("USER_ID", "INITIATIVE_ID", mode));
 
         Assertions.assertEquals(PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST, ex.getCode());
         Assertions.assertEquals("Unsupported mode parameter for barcode retrieve", ex.getMessage());

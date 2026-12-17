@@ -19,6 +19,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -47,6 +49,7 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
         return findActiveBarcode(userId, initiativeId, BarcodeRetrieveMode.OLDEST,
                 page -> transactionRepository.findByUserIdAndInitiativeIdAndChannelAndStatus(
@@ -54,6 +57,7 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode) {
         return findActiveBarcode(userId, initiativeId, mode,
                 page -> transactionRepository.findNotExpiredByUserIdAndInitiativeIdAndChannelAndStatus(
@@ -65,6 +69,9 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
      * Shared selection flow: checks the authorization limit, then runs the version-specific
      * candidate query (evaluated after the limit check, so "now" is acquired after the reads)
      * limited to the first CREATED transaction ordered by trxDate.
+     * Callers run it in a read-only REPEATABLE_READ transaction, so the count and the selection
+     * share one snapshot: an authorization committed in between cannot make the limit check and
+     * the selected voucher disagree.
      */
     private TransactionBarCodeResponse findActiveBarcode(
             String userId,

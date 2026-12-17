@@ -604,6 +604,28 @@ class BarCodePaymentControllerTest {
                 .andExpect(jsonPath("$.message").value("Unsupported mode parameter for barcode retrieve"));
     }
 
+    @Test
+    void retrievePaymentV2_emptyMode_ko() throws Exception {
+        // ?mode= must not fall back to OLDEST: the empty value reaches validation and is rejected
+        when(barCodePaymentService.findNotAuthorized("USER_ID", "INITIATIVE_ID", ""))
+                .thenThrow(new TransactionInvalidException(
+                        ExceptionCode.PAYMENT_INVALID_REQUEST,
+                        "Unsupported mode parameter for barcode retrieve"));
+
+        mockMvc.perform(
+                        get("/idpay/payment/initiatives/{initiativeId}/bar-code", "INITIATIVE_ID")
+                                .param("mode", "")
+                                .header("X-API-Version", "v2")
+                                .header("x-user-id", "USER_ID")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                ).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST))
+                .andExpect(jsonPath("$.message").value("Unsupported mode parameter for barcode retrieve"));
+
+        verify(barCodePaymentService, never()).findNotAuthorized("USER_ID", "INITIATIVE_ID", "OLDEST");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"v3", "", "v1,v2"})
     void retrievePayment_rejectsUnsupportedVersion(String apiVersion) throws Exception {

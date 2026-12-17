@@ -25,6 +25,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -464,5 +466,20 @@ class RetrieveActiveBarcodeTest {
 
         //Then
         Assertions.assertEquals(trxExpected, result);
+    }
+
+    @Test
+    void retrieveMethods_ReadCountAndSelectionInSameSnapshot() throws NoSuchMethodException {
+        assertReadOnlyRepeatableRead(RetrieveActiveBarcodeImpl.class.getMethod(
+                "findOldestNotAuthorized", String.class, String.class));
+        assertReadOnlyRepeatableRead(RetrieveActiveBarcodeImpl.class.getMethod(
+                "findNotAuthorized", String.class, String.class, BarcodeRetrieveMode.class));
+    }
+
+    private static void assertReadOnlyRepeatableRead(java.lang.reflect.Method method) {
+        Transactional transactional = method.getAnnotation(Transactional.class);
+        Assertions.assertNotNull(transactional, method.getName() + " must be transactional");
+        Assertions.assertTrue(transactional.readOnly());
+        Assertions.assertEquals(Isolation.REPEATABLE_READ, transactional.isolation());
     }
 }

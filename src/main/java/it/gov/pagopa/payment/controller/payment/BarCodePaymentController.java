@@ -9,6 +9,8 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -82,7 +84,8 @@ public interface BarCodePaymentController {
             @PathVariable("initiativeId") String initiativeId,
             @RequestHeader("x-user-id") String userId,
             @RequestHeader(API_VERSION_HEADER) String apiVersion,
-            @RequestParam(value = "mode", required = false, defaultValue = "OLDEST") String mode
+            @Parameter(schema = @Schema(type = "string", allowableValues = {"OLDEST", "LATEST"}, defaultValue = "OLDEST"))
+            @RequestParam(value = "mode", required = false) String mode
     );
 
     @PutMapping("/initiatives/{initiativeId}/bar-code/{trxCode}/capture")
