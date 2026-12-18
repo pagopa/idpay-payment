@@ -506,15 +506,48 @@ class BarCodePaymentControllerTest {
     }
 
 
-    @Test
-    void retrievePayment_ok() throws Exception {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "v1")
+    void retrievePayment_usesLegacyContractWithoutV2(String apiVersion) throws Exception {
         String userId = "USER_ID";
         String initiativeId = "INITIATIVE_ID";
         TransactionBarCodeResponse txrResponse = TransactionBarCodeResponseFaker.mockInstance(1);
         when(barCodePaymentService.findOldestNotAuthorized(userId, initiativeId)).thenReturn(txrResponse);
 
+        var httpRequest = get("/idpay/payment/initiatives/{initiativeId}/bar-code", initiativeId)
+                .param("mode", "LATEST")
+                .header("x-user-id", userId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON);
+        if (apiVersion != null) {
+            httpRequest.header("X-API-Version", apiVersion);
+        }
+
+        MvcResult result = mockMvc.perform(httpRequest)
+                .andExpect(status().isOk())
+                .andReturn();
+
+        TransactionBarCodeResponse resultResponse = objectMapper.readValue(
+                result.getResponse().getContentAsString(),
+                TransactionBarCodeResponse.class);
+
+        Assertions.assertNotNull(resultResponse);
+        Assertions.assertEquals(txrResponse.getId(), resultResponse.getId());
+        verify(barCodePaymentService).findOldestNotAuthorized(userId, initiativeId);
+        verifyNoMoreInteractions(barCodePaymentService);
+    }
+
+    @Test
+    void retrievePaymentV2_defaultOldestMode_ok() throws Exception {
+        String userId = "USER_ID";
+        String initiativeId = "INITIATIVE_ID";
+        TransactionBarCodeResponse txrResponse = TransactionBarCodeResponseFaker.mockInstance(1);
+        when(barCodePaymentService.findNotAuthorized(userId, initiativeId, "OLDEST")).thenReturn(txrResponse);
+
         MvcResult result = mockMvc.perform(
                 get("/idpay/payment/initiatives/{initiativeId}/bar-code", initiativeId)
+                        .header("X-API-Version", "v2")
                         .header("x-user-id", userId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
@@ -526,6 +559,102 @@ class BarCodePaymentControllerTest {
 
         Assertions.assertNotNull(resultResponse);
         Assertions.assertEquals(txrResponse.getId(), resultResponse.getId());
+    }
+
+    @Test
+    void retrievePaymentV2_latestMode_ok() throws Exception {
+        String userId = "USER_ID";
+        String initiativeId = "INITIATIVE_ID";
+        TransactionBarCodeResponse txrResponse = TransactionBarCodeResponseFaker.mockInstance(1);
+        when(barCodePaymentService.findNotAuthorized(userId, initiativeId, "LATEST")).thenReturn(txrResponse);
+
+        MvcResult result = mockMvc.perform(
+                get("/idpay/payment/initiatives/{initiativeId}/bar-code", initiativeId)
+                        .param("mode", "LATEST")
+                        .header("X-API-Version", "v2")
+                        .header("x-user-id", userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+        ).andExpect(status().isOk()).andReturn();
+
+        TransactionBarCodeResponse resultResponse = objectMapper.readValue(
+                result.getResponse().getContentAsString(),
+                TransactionBarCodeResponse.class);
+
+        Assertions.assertNotNull(resultResponse);
+        Assertions.assertEquals(txrResponse.getId(), resultResponse.getId());
+    }
+
+    @Test
+    void retrievePaymentV2_invalidMode_ko() throws Exception {
+        when(barCodePaymentService.findNotAuthorized("USER_ID", "INITIATIVE_ID", "INVALID"))
+                .thenThrow(new TransactionInvalidException(
+                        ExceptionCode.PAYMENT_INVALID_REQUEST,
+                        "Unsupported mode parameter for barcode retrieve"));
+
+        mockMvc.perform(
+                        get("/idpay/payment/initiatives/{initiativeId}/bar-code", "INITIATIVE_ID")
+                                .param("mode", "INVALID")
+                                .header("X-API-Version", "v2")
+                                .header("x-user-id", "USER_ID")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                ).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST))
+                .andExpect(jsonPath("$.message").value("Unsupported mode parameter for barcode retrieve"));
+    }
+
+    @Test
+    void retrievePaymentV2_emptyMode_ko() throws Exception {
+        // ?mode= must not fall back to OLDEST: the empty value reaches validation and is rejected
+        when(barCodePaymentService.findNotAuthorized("USER_ID", "INITIATIVE_ID", ""))
+                .thenThrow(new TransactionInvalidException(
+                        ExceptionCode.PAYMENT_INVALID_REQUEST,
+                        "Unsupported mode parameter for barcode retrieve"));
+
+        mockMvc.perform(
+                        get("/idpay/payment/initiatives/{initiativeId}/bar-code", "INITIATIVE_ID")
+                                .param("mode", "")
+                                .header("X-API-Version", "v2")
+                                .header("x-user-id", "USER_ID")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                ).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST))
+                .andExpect(jsonPath("$.message").value("Unsupported mode parameter for barcode retrieve"));
+
+        verify(barCodePaymentService, never()).findNotAuthorized("USER_ID", "INITIATIVE_ID", "OLDEST");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"v3", "", "v1,v2"})
+    void retrievePayment_rejectsUnsupportedVersion(String apiVersion) throws Exception {
+        mockMvc.perform(
+                        get("/idpay/payment/initiatives/{initiativeId}/bar-code", "INITIATIVE_ID")
+                                .header("X-API-Version", apiVersion)
+                                .header("x-user-id", "USER_ID")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                ).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST))
+                .andExpect(jsonPath("$.message").value("Unsupported X-API-Version for barcode retrieve"));
+
+        verifyNoInteractions(barCodePaymentService);
+    }
+
+    @Test
+    void retrievePayment_rejectsRepeatedVersionHeader() throws Exception {
+        mockMvc.perform(
+                        get("/idpay/payment/initiatives/{initiativeId}/bar-code", "INITIATIVE_ID")
+                                .header("X-API-Version", "v2", "v1")
+                                .header("x-user-id", "USER_ID")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                ).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ExceptionCode.PAYMENT_INVALID_REQUEST))
+                .andExpect(jsonPath("$.message").value("Unsupported X-API-Version for barcode retrieve"));
+
+        verifyNoInteractions(barCodePaymentService);
     }
 
     @Test

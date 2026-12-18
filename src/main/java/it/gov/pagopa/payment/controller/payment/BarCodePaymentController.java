@@ -9,6 +9,8 @@ import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.StandardBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 import static it.gov.pagopa.payment.constants.PaymentConstants.API_VERSION_HEADER;
 import static it.gov.pagopa.payment.constants.PaymentConstants.BARCODE_CREATION_V2;
+import static it.gov.pagopa.payment.constants.PaymentConstants.BARCODE_RETRIEVE_V2;
 import static it.gov.pagopa.payment.constants.PaymentConstants.PREVIEW_PAYMENT_V3;
 
 @RequestMapping("/idpay/payment")
@@ -71,7 +74,18 @@ public interface BarCodePaymentController {
     @ResponseStatus(code = HttpStatus.OK)
     TransactionBarCodeResponse retrievePayment(
             @PathVariable("initiativeId") String initiativeId,
-            @RequestHeader("x-user-id") String userId
+            @RequestHeader("x-user-id") String userId,
+            @RequestHeader(value = API_VERSION_HEADER, required = false) String apiVersion
+    );
+
+    @GetMapping(value = "/initiatives/{initiativeId}/bar-code", headers = API_VERSION_HEADER + "=" + BARCODE_RETRIEVE_V2)
+    @ResponseStatus(code = HttpStatus.OK)
+    TransactionBarCodeResponse retrievePaymentV2(
+            @PathVariable("initiativeId") String initiativeId,
+            @RequestHeader("x-user-id") String userId,
+            @RequestHeader(API_VERSION_HEADER) String apiVersion,
+            @Parameter(schema = @Schema(type = "string", allowableValues = {"OLDEST", "LATEST"}, defaultValue = "OLDEST"))
+            @RequestParam(value = "mode", required = false) String mode
     );
 
     @PutMapping("/initiatives/{initiativeId}/bar-code/{trxCode}/capture")

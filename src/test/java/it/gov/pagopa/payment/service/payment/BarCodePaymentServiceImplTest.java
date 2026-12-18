@@ -1,12 +1,15 @@
 package it.gov.pagopa.payment.service.payment;
 
+import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.PreviewPaymentResultDTO;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.entity.Transaction;
+import it.gov.pagopa.payment.enums.BarcodeRetrieveMode;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeAuthPaymentService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCaptureService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCreationService;
@@ -18,6 +21,8 @@ import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import it.gov.pagopa.payment.utils.RewardConstants;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -152,6 +157,34 @@ class BarCodePaymentServiceImplTest {
 
         Assertions.assertNotNull(result);
         Assertions.assertEquals(trx, result);
+        verify(retrieveActiveBarcode).findOldestNotAuthorized(userId, initiativeId);
+        verifyNoMoreInteractions(retrieveActiveBarcode);
+    }
+
+    @Test
+    void findNotAuthorized_ok() {
+        String userId = "USER_ID";
+        String initiativeId = "INITIATIVE_ID";
+
+        TransactionBarCodeResponse trx = TransactionBarCodeResponseFaker.mockInstance(1);
+        when(retrieveActiveBarcode.findNotAuthorized(userId, initiativeId, BarcodeRetrieveMode.LATEST)).thenReturn(trx);
+
+        TransactionBarCodeResponse result = barCodePaymentService.findNotAuthorized(userId, initiativeId, "LATEST");
+
+        Assertions.assertNotNull(result);
+        Assertions.assertEquals(trx, result);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"INVALID", "", "oldest"})
+    void findNotAuthorized_invalidMode_ko(String mode) {
+        TransactionInvalidException ex = Assertions.assertThrows(
+                TransactionInvalidException.class,
+                () -> barCodePaymentService.findNotAuthorized("USER_ID", "INITIATIVE_ID", mode));
+
+        Assertions.assertEquals(PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST, ex.getCode());
+        Assertions.assertEquals("Unsupported mode parameter for barcode retrieve", ex.getMessage());
+        verifyNoInteractions(retrieveActiveBarcode);
     }
 
     @Test
