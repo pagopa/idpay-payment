@@ -199,7 +199,7 @@ class BarcodeBudgetFlowTest {
         when(policies.getPublishedPolicy(ID)).thenReturn(new BarcodeRewardPolicy(
                 new BarcodeRewardPolicy.SnapshotId(ID, REVISION), NF, LocalDate.MIN, LocalDate.MAX,
                 BigDecimal.valueOf(70), null,
-                new BarcodeRewardPolicy.CountRange(null, false, 1L, true)));
+                1L));
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 

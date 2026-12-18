@@ -15,13 +15,13 @@ public record BarcodeRewardPolicy(
         LocalDate endDate,
         BigDecimal percentage,
         Map<String, Long> productCapsCents,
-        CountRange countRange,
+        Long maxAuthorizations,
         String organizationId) {
 
     public BarcodeRewardPolicy(SnapshotId snapshotId, BeneficiaryType beneficiaryType, LocalDate startDate,
                                LocalDate endDate, BigDecimal percentage, Map<String, Long> productCapsCents,
-                               CountRange countRange) {
-        this(snapshotId, beneficiaryType, startDate, endDate, percentage, productCapsCents, countRange, null);
+                               Long maxAuthorizations) {
+        this(snapshotId, beneficiaryType, startDate, endDate, percentage, productCapsCents, maxAuthorizations, null);
     }
 
     public BarcodeRewardPolicy {
@@ -32,6 +32,9 @@ public record BarcodeRewardPolicy(
         }
         if (percentage == null || percentage.signum() < 0 || percentage.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new IllegalArgumentException("rewardValue must be a percentage between 0 and 100");
+        }
+        if (maxAuthorizations != null && maxAuthorizations < 0) {
+            throw new IllegalArgumentException("Maximum barcode authorizations must be nonnegative");
         }
         // An absent map is uncapped; an empty published map allows no product types.
         if (productCapsCents != null) {
@@ -55,28 +58,6 @@ public record BarcodeRewardPolicy(
                 throw new IllegalArgumentException("initiativeId is required");
             }
             Objects.requireNonNull(updateDate, "updateDate is required");
-        }
-    }
-
-    public record CountRange(Long from, boolean fromIncluded, Long to, boolean toIncluded) {
-        public CountRange {
-            if ((from == null && to == null) || (from != null && from < 0) || (to != null && to < 0)) {
-                throw new IllegalArgumentException("trxCount requires at least one nonnegative bound");
-            }
-            if (from != null && from == Long.MAX_VALUE && !fromIncluded) {
-                throw new IllegalArgumentException("trxCount has no valid transaction ordinal");
-            }
-            long first = from == null ? 1 : Math.max(1, fromIncluded ? from : from + 1);
-            long last = to == null ? Long.MAX_VALUE : toIncluded ? to : to - 1;
-            if (first > last) {
-                throw new IllegalArgumentException("trxCount has no valid transaction ordinal");
-            }
-        }
-
-        public boolean allowsNext(long previousCount) {
-            // Calculator compares the old counter to each configured bound minus one.
-            return (from == null || (fromIncluded ? previousCount >= from - 1 : previousCount > from - 1))
-                    && (to == null || (toIncluded ? previousCount <= to - 1 : previousCount < to - 1));
         }
     }
 }

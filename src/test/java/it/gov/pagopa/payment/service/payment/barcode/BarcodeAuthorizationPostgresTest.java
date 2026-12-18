@@ -4,7 +4,6 @@ import it.gov.pagopa.payment.configuration.BarCodeAdditionalPropertiesValidation
 import it.gov.pagopa.payment.connector.rest.merchant.MerchantConnector;
 import it.gov.pagopa.payment.connector.rest.merchant.dto.PointOfSaleDTO;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
-import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
 import it.gov.pagopa.payment.entity.Transaction;
@@ -16,16 +15,14 @@ import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedExcept
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.exception.custom.TransactionRejectedException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
-import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepositoryImpl;
-import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.Identity;
-import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.Preparation;
-import it.gov.pagopa.payment.service.payment.barcode.StandardBarcodeAuthorizationTransaction.RewardExpectation;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.Identity;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.Preparation;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredService;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesValidationResolver;
 import it.gov.pagopa.payment.service.payment.barcode.validation.NoOpBarCodeAdditionalPropertiesValidationStrategy;
@@ -77,8 +74,8 @@ import static org.mockito.Mockito.*;
 
 @Testcontainers
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = StandardBarcodeAuthorizationPostgresTest.Config.class)
-class StandardBarcodeAuthorizationPostgresTest {
+@ContextConfiguration(classes = BarcodeAuthorizationPostgresTest.Config.class)
+class BarcodeAuthorizationPostgresTest {
 
     private static final String SCHEMA = "\"idpay-pagamenti\".";
     private static final BeneficiaryBudgetKey KEY = new BeneficiaryBudgetKey("initiative", NF, "family");
@@ -90,7 +87,7 @@ class StandardBarcodeAuthorizationPostgresTest {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BeneficiaryBudgetRepository budgets;
-    @Autowired private StandardBarcodeAuthorizationTransaction authorization;
+    @Autowired private BarcodeAuthorizationTransaction authorization;
     @Autowired private EntityManager entityManager;
     @Autowired private PlatformTransactionManager transactionManager;
 
@@ -177,6 +174,22 @@ class StandardBarcodeAuthorizationPostgresTest {
     }
 
     @Test
+    void inactivePolicyRejectsAuthorizationWithoutChangingBudget() {
+        var payment = insertPayment("inactive-policy", 80, 0);
+        var inactivePolicy = new BarcodeRewardPolicy(SNAPSHOT, NF, LocalDate.of(2000, 1, 1), LocalDate.of(2000, 12, 31),
+                BigDecimal.valueOf(100), null, null, "org");
+        var service = endpoint(payment, inactivePolicy);
+
+        assertThrows(TransactionRejectedException.class, () -> authorize(service, payment));
+
+        assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 0, 0), budget());
+        assertEquals(0, allocations(payment.id()));
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_REJECTED"), eventTypes(payment.id()));
+        assertEquals("REJECTED", jdbc.queryForObject(
+                "SELECT status FROM " + SCHEMA + "transaction WHERE id = ?", String.class, payment.id()));
+    }
+
+    @Test
     void extendedBarcodeAuthorizationUsesPaymentWithoutCalculatorFallback() {
         var payment = insertPayment("missing-policy", 80, 0);
         jdbc.update("UPDATE " + SCHEMA
@@ -194,34 +207,26 @@ class StandardBarcodeAuthorizationPostgresTest {
     }
 
     @Test
-    void staleExpectedRewardRejectsOnlyWhenRecomputedRewardChangesOrIsAbsent() {
-        var first = insertPayment("unchanged", 40, 0);
-        var second = insertPayment("changed", 80, 0);
-        var third = insertPayment("absent", 80, 0);
-        authorization.authorize(insertPayment("spent", 25, 0), perBarcode());
+    void identifiedBarcodeUsesTheLiveRewardInsteadOfAnOldCalculatorQuote() {
+        var payment = insertPayment("identified", 80, 0);
+        authorization.authorize(insertPayment("spent", 35, 0), perBarcode());
 
         jdbc.update("UPDATE " + SCHEMA
-                + "transaction SET status = 'IDENTIFIED', \"rewardCents\" = 40, \"counterVersion\" = 1 WHERE id = ?", first.id());
-        var unchanged = authorize(endpoint(first, policy(null)), first);
-        assertEquals(SyncTrxStatus.AUTHORIZED, unchanged.getStatus());
-        assertEquals(40L, unchanged.getRewardCents());
-        for (var attempt : List.of(second, third)) {
-            var rejected = authorization.authorize(attempt, withExpectation(1L, 80L, null));
-            assertEquals(SyncTrxStatus.REJECTED, rejected.getStatus());
-            assertEquals(List.of(ExceptionCode.PAYMENT_CANNOT_GUARANTEE_REWARD), rejected.getRejectionReasons());
-            assertEquals(0, allocations(attempt.id()));
-            if (attempt == second) {
-                authorization.authorize(insertPayment("remaining", 35, 0), perBarcode());
-            }
-        }
-        assertEquals(new BeneficiaryBudget(KEY, 100, 100, 3, 3, 600), budget());
+                + "transaction SET status = 'IDENTIFIED', \"rewardCents\" = 80, \"counterVersion\" = 1 WHERE id = ?", payment.id());
+        var authorized = authorize(endpoint(payment, policy(null)), payment);
+
+        assertEquals(SyncTrxStatus.AUTHORIZED, authorized.getStatus());
+        assertEquals(65L, authorized.getRewardCents());
+        assertEquals(new BeneficiaryBudget(KEY, 100, 100, 2, 2, 400), budget());
     }
 
     @Test
-    void countRejectionWithoutExpectationDoesNotPersistTheHypotheticalCount() {
-        authorization.authorize(insertPayment("first", 30, 0), perBarcode());
+    void onlySuccessfulAuthorizationsCountTowardTheMaximum() {
+        var policy = policy(1L);
+        var first = insertPayment("first", 30, 0);
+        assertEquals(SyncTrxStatus.AUTHORIZED, authorize(endpoint(first, policy), first).getStatus());
         var attempt = insertPayment("count-rejected", 100, 0);
-        var service = endpoint(attempt, policy(new CountRange(null, true, 1L, true)));
+        var service = endpoint(attempt, policy);
 
         assertThrows(TransactionRejectedException.class, () -> authorize(service, attempt));
         assertEquals("TRX_RULE_TRXCOUNT_FAIL", rejectionReason(attempt.id()));
@@ -230,27 +235,12 @@ class StandardBarcodeAuthorizationPostgresTest {
     }
 
     @Test
-    void matchingZeroRewardReevaluationCanRecordOnlyTheCount() {
-        authorization.authorize(insertPayment("first", 30, 0), perBarcode());
-        var attempt = insertPayment("count-rejected", 100, 0);
-        var response = authorization.authorize(attempt, withExpectation(1L, 0L, new CountRange(null, true, 1L, true)));
-
-        assertEquals(SyncTrxStatus.REJECTED, response.getStatus());
-        assertEquals(new BeneficiaryBudget(KEY, 100, 30, 2, 2, 200), budget());
-        assertEquals(Map.of("allocated_cents", 0L, "count_delta", 1, "amount_delta_cents", 0L),
-                jdbc.queryForMap("SELECT allocated_cents, count_delta::integer AS count_delta, amount_delta_cents FROM "
-                        + SCHEMA + "barcode_spend_allocation WHERE transaction_id = ?", attempt.id()));
-    }
-
-    @Test
-    void expectedZeroRewardIsNotAMismatchAndDoesNotSpend() {
+    void roundedZeroRewardRejectsWithoutConsumingAnAuthorization() {
         authorization.authorize(insertPayment("first", 30, 0), perBarcode());
         var attempt = insertPayment("zero-reward", 80, 0);
         var zeroPolicy = new BarcodeRewardPolicy(SNAPSHOT, NF, LocalDate.MIN, LocalDate.MAX,
                 BigDecimal.ZERO, null, null, "org");
-        var prepared = new Preparation(enriched(), zeroPolicy, KEY, new RewardExpectation(1L, 0L));
-
-        var response = authorization.authorize(attempt, prepared);
+        var response = authorization.authorize(attempt, preparation(zeroPolicy));
 
         assertEquals(SyncTrxStatus.REJECTED, response.getStatus());
         assertTrue(response.getRejectionReasons().isEmpty());
@@ -380,22 +370,18 @@ class StandardBarcodeAuthorizationPostgresTest {
         return new Identity(id, "initiative", id, "user", "BARCODE", false, cap);
     }
 
-    private static BarcodeRewardPolicy policy(CountRange range) {
+    private static BarcodeRewardPolicy policy(Long maxAuthorizations) {
         return new BarcodeRewardPolicy(SNAPSHOT, NF, LocalDate.MIN, LocalDate.MAX,
-                BigDecimal.valueOf(100), null, range, "org");
+                BigDecimal.valueOf(100), null, maxAuthorizations, "org");
     }
 
     private static Preparation perBarcode() {
-        return new Preparation(enriched(), policy(null), KEY, null);
+        return preparation(policy(null));
     }
 
-    private static Preparation withExpectation(long nextVersion, long reward, CountRange range) {
-        return new Preparation(enriched(), policy(range), KEY, new RewardExpectation(nextVersion, reward));
-    }
-
-    private static Transaction enriched() {
-        return Transaction.builder().amountCents(200L).effectiveAmountCents(200L).amountCurrency("EUR").merchantId("merchant")
-                .pointOfSaleId("pos").businessName("Store").familyId("family").productType("TV").additionalProperties(PROPERTIES).build();
+    private static Preparation preparation(BarcodeRewardPolicy policy) {
+        var pos = PointOfSaleDTO.builder().type(PointOfSaleTypeEnum.values()[0]).businessName("Store").build();
+        return new Preparation(policy, KEY, 200L, null, "merchant", "pos", null, pos, "family", PROPERTIES);
     }
 
     private BeneficiaryBudget budget() {
@@ -423,7 +409,7 @@ class StandardBarcodeAuthorizationPostgresTest {
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
     @Import({BeneficiaryBudgetRepositoryImpl.class, BarcodeSpendAllocationRepository.class,
-            StandardBarcodeAuthorizationTransaction.class})
+            BarcodeAuthorizationTransaction.class})
     static class Config {
         @Bean
         DataSource dataSource() {

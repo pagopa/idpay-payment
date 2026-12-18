@@ -3,7 +3,6 @@ package it.gov.pagopa.payment.repository;
 import it.gov.pagopa.common.mongo.MongoTest;
 import it.gov.pagopa.payment.configuration.AppConfigurationProperties;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
-import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
 import it.gov.pagopa.payment.model.RewardRule;
 import org.bson.Document;
@@ -68,7 +67,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
 
         assertEquals(new BarcodeRewardPolicy(new SnapshotId(INITIATIVE_ID, UPDATE_DATE), NF, START_DATE, END_DATE,
                 new BigDecimal("30.1250"), Map.of("type-a", 3000L, "type-b", 7000L),
-                new CountRange(2L, true, 5L, false), "organization"), policies.getPublishedPolicy(INITIATIVE_ID));
+                4L, "organization"), policies.getPublishedPolicy(INITIATIVE_ID));
         var initiative = legacyRules.findById(INITIATIVE_ID).orElseThrow().getInitiativeConfig();
         assertEquals("Fixture", initiative.getInitiativeName());
         assertEquals(NF, initiative.getBeneficiaryType());
@@ -94,7 +93,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
         BarcodeRewardPolicy policy = policies.getPublishedPolicy(INITIATIVE_ID);
         assertEquals(PF, policy.beneficiaryType());
         assertNull(policy.productCapsCents());
-        assertNull(policy.countRange());
+        assertNull(policy.maxAuthorizations());
     }
 
     @Test
@@ -104,12 +103,12 @@ class BarcodeRewardPolicyRepositoryImplTest {
     }
 
     @Test
-    void treatsTrxRuleWithoutCountAsHavingNoCountRange() {
+    void treatsTrxRuleWithoutCountAsHavingNoAuthorizationLimit() {
         Document rule = published();
         config(rule).put("trxRule", new Document("rewardLimits", List.of()));
         store(rule);
 
-        assertNull(policies.getPublishedPolicy(INITIATIVE_ID).countRange());
+        assertNull(policies.getPublishedPolicy(INITIATIVE_ID).maxAuthorizations());
     }
 
     @ParameterizedTest
@@ -152,7 +151,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
                 rule -> config(rule).put("trxRule", new Document("rewardLimits", List.of(new Document("frequency", "WEEKLY")))),
                 rule -> config(rule).put("trxRule", new Document("rewardLimits", "not-a-list")),
                 rule -> config(rule).put("trxRule", new Document("trxCount",
-                        new Document("from", 2L).append("fromIncluded", true).append("to", 2L).append("toIncluded", false))));
+                        new Document("from", 2L).append("fromIncluded", true).append("to", 0L).append("toIncluded", false))));
     }
 
     private void store(Document rule) {

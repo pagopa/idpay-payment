@@ -1,5 +1,7 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
+import it.gov.pagopa.payment.connector.rest.merchant.dto.PointOfSaleDTO;
+import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.Reward;
@@ -7,17 +9,13 @@ import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
-import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
-import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.counters.RewardCounters;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
 import it.gov.pagopa.payment.utils.CommonPaymentUtilities;
 import it.gov.pagopa.payment.utils.RewardConstants;
 import jakarta.persistence.EntityManager;
@@ -33,13 +31,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import static it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl.CANNOT_OPERATE_ON_TRANSACTION_WITH_TRANSACTION_ID_AND_STATUS;
 
 @Service
 @RequiredArgsConstructor
-class StandardBarcodeAuthorizationTransaction {
+class BarcodeAuthorizationTransaction {
 
     private static final ZoneId ROME = ZoneId.of("Europe/Rome");
     private final EntityManager entityManager;
@@ -52,55 +49,29 @@ class StandardBarcodeAuthorizationTransaction {
         if (!identity.equals(Identity.from(payment))) {
             throw notFound(identity.trxCode());
         }
-        checkExpiry(payment, OffsetDateTime.now(ROME));
-        if (payment.getStatus() == SyncTrxStatus.AUTHORIZED) {
-            throw new TransactionAlreadyAuthorizedException(
-                    "Transaction with transactionId [%s] is already authorized".formatted(payment.getId()));
-        }
-        if (!canAuthorize(payment)) {
-            throw new OperationNotAllowedException(ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
-                    CANNOT_OPERATE_ON_TRANSACTION_WITH_TRANSACTION_ID_AND_STATUS.formatted(payment.getId(), payment.getStatus()));
-        }
-        if (preparation == null) {
-            throw new OperationNotAllowedException(ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
-                    "Transaction with transactionId [%s] changed during authorization; retry".formatted(payment.getId()));
-        }
-
-        var enriched = preparation.enriched();
-        var policy = preparation.policy();
-        var expected = preparation.expected();
-        BeneficiaryBudget budget = budgets.findByKeyForUpdate(preparation.key())
-                .orElseThrow(BarcodeBudgetService::missingBudget);
         OffsetDateTime now = OffsetDateTime.now(ROME);
         checkExpiry(payment, now);
-        Evaluation live = evaluate(policy, payment, enriched, budget);
-
-        boolean sameVersion = false;
-        if (expected != null) {
-            sameVersion = Objects.equals(expected.nextVersion(), Math.addExact(budget.budgetVersion(), 1));
-            // Calculator distinguishes a zero-valued entry from a missing entry on re-evaluation.
-            boolean hasReward = switch (live.outcome()) {
-                case REWARDED, NO_REWARD, TRX_RULE_TRXCOUNT_FAIL -> true;
-                default -> false;
-            };
-            if (!sameVersion && (!hasReward || expected.rewardCents() != live.rewardCents())) {
-                return reject(payment, enriched, now, List.of(ExceptionCode.PAYMENT_CANNOT_GUARANTEE_REWARD));
-            }
+        checkStatus(payment);
+        var policy = preparation.policy();
+        if (!policy.isActiveOn(now.toLocalDate())) {
+            return reject(payment, preparation, now, List.of());
         }
+        var budget = budgets.findByKeyForUpdate(preparation.key())
+                .orElseThrow(BarcodeBudgetService::missingBudget);
+        now = OffsetDateTime.now(ROME);
+        checkExpiry(payment, now);
+        if (!policy.isActiveOn(now.toLocalDate())) {
+            return reject(payment, preparation, now, List.of());
+        }
+        var live = BarcodeBudgetService.evaluateReward(policy, preparation.amountCents(),
+                preparation.additionalProperties().get(BarcodeBudgetService.PRODUCT_TYPE_KEY),
+                budget, payment.getVoucherAmountCents());
         if (live.outcome() != Outcome.REWARDED) {
-            if (expected != null && !sameVersion && live.outcome() == Outcome.TRX_RULE_TRXCOUNT_FAIL) {
-                var committed = allocate(payment, budget, 0, live.countDelta(), 0);
-                payment.setCounterVersion(committed.budgetVersion());
-            }
-            return reject(payment, enriched, now, rejectionReasons(live.outcome()));
+            return reject(payment, preparation, now, rejectionReasons(live.outcome()));
         }
 
-        boolean usesPreflightReward = expected != null && sameVersion && expected.rewardCents() == live.rewardCents();
-        int countDelta = usesPreflightReward && live.rewardCents() == 0 ? 0 : live.countDelta();
-        long provided = usesPreflightReward ? live.rewardCents()
-                : BarcodeRewardEvaluator.calculateReward(policy, enriched.getAmountCents());
-        long amountDelta = countDelta == 0 ? 0 : enriched.getEffectiveAmountCents();
-        var committed = allocate(payment, budget, live.rewardCents(), countDelta, amountDelta);
+        var committed = budgets.applyAuthorization(budget, live.rewardCents(), 1, preparation.amountCents());
+        allocations.insert(payment.getId(), budget.key(), live.rewardCents(), 1, preparation.amountCents());
         var counters = RewardCounters.builder()
                 .initiativeBudgetCents(committed.initialAmountCents())
                 .totalRewardCents(committed.allocatedSpendCents())
@@ -109,13 +80,14 @@ class StandardBarcodeAuthorizationTransaction {
                 .version(committed.budgetVersion())
                 .exhaustedBudget(committed.allocatedSpendCents() == committed.initialAmountCents())
                 .build();
-        var reward = new Reward(payment.getInitiativeId(), policy.organizationId(), provided, live.rewardCents());
+        var reward = new Reward(payment.getInitiativeId(), policy.organizationId(),
+                live.providedRewardCents(), live.rewardCents());
         reward.setCounters(counters);
         payment.setRewards(Map.of(payment.getInitiativeId(), reward));
         payment.setCounterVersion(counters.getVersion());
-        payment.setFamilyId(enriched.getFamilyId());
-        transition(payment, enriched, now, SyncTrxStatus.AUTHORIZED, live.rewardCents(), List.of());
-        return response(payment, enriched).id(payment.getId()).amountCents(payment.getAmountCents())
+        payment.setFamilyId(preparation.familyId());
+        transition(payment, preparation, now, SyncTrxStatus.AUTHORIZED, live.rewardCents(), List.of());
+        return response(payment).id(payment.getId()).amountCents(payment.getAmountCents())
                 .counterVersion(counters.getVersion()).counters(counters).rewards(payment.getRewards()).build();
     }
 
@@ -134,26 +106,16 @@ class StandardBarcodeAuthorizationTransaction {
         return payment;
     }
 
-    static boolean canAuthorize(Transaction payment) {
-        return payment.getUserId() != null
-                && (payment.getStatus() == SyncTrxStatus.CREATED || payment.getStatus() == SyncTrxStatus.IDENTIFIED);
-    }
-
-    private static Evaluation evaluate(BarcodeRewardPolicy policy, Transaction payment, Transaction enriched,
-                                       BeneficiaryBudget budget) {
-        Long cap = payment.getVoucherAmountCents();
-        if (cap == null || cap <= 0) {
-            throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "The stored voucher amount must be positive");
+    static void checkStatus(Transaction payment) {
+        if (payment.getStatus() == SyncTrxStatus.AUTHORIZED) {
+            throw new TransactionAlreadyAuthorizedException(
+                    "Transaction with transactionId [%s] is already authorized".formatted(payment.getId()));
         }
-        return BarcodeRewardEvaluator.evaluate(policy, enriched.getAmountCents(), enriched.getProductType(),
-                BarcodeBudgetService.toEvaluatorBudget(budget), new Voucher(cap));
-    }
-
-    private BeneficiaryBudget allocate(Transaction payment, BeneficiaryBudget budget,
-                                            long spend, int count, long amount) {
-        var committed = budgets.applyAuthorization(budget, spend, count, amount);
-        allocations.insert(payment.getId(), budget.key(), spend, count, amount);
-        return committed;
+        if (payment.getUserId() == null
+                || (payment.getStatus() != SyncTrxStatus.CREATED && payment.getStatus() != SyncTrxStatus.IDENTIFIED)) {
+            throw new OperationNotAllowedException(ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
+                    CANNOT_OPERATE_ON_TRANSACTION_WITH_TRANSACTION_ID_AND_STATUS.formatted(payment.getId(), payment.getStatus()));
+        }
     }
 
     private static void checkExpiry(Transaction payment, OffsetDateTime now) {
@@ -175,13 +137,14 @@ class StandardBarcodeAuthorizationTransaction {
         };
     }
 
-    private static AuthPaymentDTO reject(Transaction payment, Transaction enriched, OffsetDateTime now, List<String> reasons) {
+    private static AuthPaymentDTO reject(Transaction payment, Preparation preparation, OffsetDateTime now, List<String> reasons) {
         payment.setRewards(null);
-        transition(payment, enriched, now, SyncTrxStatus.REJECTED, 0, reasons);
-        return response(payment, enriched).rewards(Map.of()).build();
+        payment.setCounterVersion(null);
+        transition(payment, preparation, now, SyncTrxStatus.REJECTED, 0, reasons);
+        return response(payment).rewards(Map.of()).build();
     }
 
-    private static void transition(Transaction payment, Transaction enriched, OffsetDateTime now, SyncTrxStatus status,
+    private static void transition(Transaction payment, Preparation preparation, OffsetDateTime now, SyncTrxStatus status,
                                    long rewardCents, List<String> reasons) {
         payment.setStatus(status);
         payment.setRewardCents(rewardCents);
@@ -189,33 +152,40 @@ class StandardBarcodeAuthorizationTransaction {
         payment.setInitiativeRejectionReasons(CommonPaymentUtilities.getInitiativeRejectionReason(payment.getInitiativeId(), reasons));
         payment.setTrxChargeDate(now);
         payment.setUpdateDate(now.toLocalDateTime());
-        payment.setAmountCents(enriched.getAmountCents());
-        payment.setEffectiveAmountCents(enriched.getEffectiveAmountCents());
-        payment.setAmountCurrency(enriched.getAmountCurrency());
-        payment.setIdTrxAcquirer(enriched.getIdTrxAcquirer());
-        payment.setMerchantId(enriched.getMerchantId());
-        payment.setBusinessName(enriched.getBusinessName());
-        payment.setMerchantFiscalCode(enriched.getMerchantFiscalCode());
-        payment.setVat(enriched.getVat());
-        payment.setFranchiseName(enriched.getFranchiseName());
-        payment.setPointOfSaleType(enriched.getPointOfSaleType());
-        payment.setAcquirerId(enriched.getAcquirerId());
-        payment.setPointOfSaleId(enriched.getPointOfSaleId());
-        payment.setAdditionalProperties(enriched.getAdditionalProperties());
+        setTransactionFields(payment, preparation.amountCents(), preparation.idTrxAcquirer(),
+                preparation.merchantId(), preparation.pointOfSale(), preparation.acquirerId(), preparation.pointOfSaleId());
+        payment.setAdditionalProperties(preparation.additionalProperties());
         payment.incrementTransactionRevision();
     }
 
-    private static AuthPaymentDTO.AuthPaymentDTOBuilder<?, ?> response(Transaction payment, Transaction enriched) {
+    static void setTransactionFields(Transaction payment, long amountCents, String idTrxAcquirer,
+                                     String merchantId, PointOfSaleDTO pointOfSale, String acquirerId,
+                                     String pointOfSaleId) {
+        payment.setAmountCents(amountCents);
+        payment.setEffectiveAmountCents(amountCents);
+        payment.setIdTrxAcquirer(idTrxAcquirer);
+        payment.setMerchantId(merchantId);
+        payment.setBusinessName(pointOfSale.getBusinessName());
+        payment.setMerchantFiscalCode(pointOfSale.getFiscalCode());
+        payment.setVat(pointOfSale.getVatNumber());
+        payment.setFranchiseName(pointOfSale.getFranchiseName());
+        payment.setPointOfSaleType(pointOfSale.getType().name());
+        payment.setAcquirerId(acquirerId);
+        payment.setAmountCurrency(PaymentConstants.CURRENCY_EUR);
+        payment.setPointOfSaleId(pointOfSaleId);
+    }
+
+    private static AuthPaymentDTO.AuthPaymentDTOBuilder<?, ?> response(Transaction payment) {
         return AuthPaymentDTO.builder()
                 .trxCode(payment.getTrxCode())
                 .trxDate(payment.getTrxDate())
                 .initiativeId(payment.getInitiativeId())
                 .initiativeName(payment.getInitiativeName())
-                .businessName(enriched.getBusinessName())
+                .businessName(payment.getBusinessName())
                 .status(payment.getStatus())
                 .rewardCents(payment.getRewardCents())
                 .rejectionReasons(payment.getRejectionReasons())
-                .additionalProperties(enriched.getAdditionalProperties());
+                .additionalProperties(payment.getAdditionalProperties());
     }
 
     record Identity(String id, String initiativeId, String trxCode, String userId, String channel,
@@ -226,9 +196,8 @@ class StandardBarcodeAuthorizationTransaction {
         }
     }
 
-    record RewardExpectation(Long nextVersion, long rewardCents) {
-    }
-
-    record Preparation(Transaction enriched, BarcodeRewardPolicy policy, BeneficiaryBudgetKey key, RewardExpectation expected) {
+    record Preparation(BarcodeRewardPolicy policy, BeneficiaryBudgetKey key, long amountCents, String idTrxAcquirer,
+                       String merchantId, String pointOfSaleId, String acquirerId, PointOfSaleDTO pointOfSale,
+                       String familyId, Map<String, String> additionalProperties) {
     }
 }

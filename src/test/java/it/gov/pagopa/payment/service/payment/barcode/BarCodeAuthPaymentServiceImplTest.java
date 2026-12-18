@@ -14,6 +14,7 @@ import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
+import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
@@ -65,7 +66,7 @@ class BarCodeAuthPaymentServiceImplTest {
     @Mock private CommonAuthServiceImpl commonAuthServiceMock;
     @Mock private DecryptRestConnector decryptRestConnector;
     @Mock private BarcodeBudgetService barcodeBudgetService;
-    @Mock private StandardBarcodeAuthorizationTransaction standardAuthorization;
+    @Mock private BarcodeAuthorizationTransaction barcodeAuthorization;
 
     private BarCodeAuthPaymentServiceImpl barCodeAuthPaymentService;
 
@@ -82,7 +83,7 @@ class BarCodeAuthPaymentServiceImplTest {
                 decryptRestConnector,
                 validationResolver,
                 barcodeBudgetService,
-                standardAuthorization,
+                barcodeAuthorization,
                 auditUtilitiesMock);
     }
 
@@ -205,16 +206,23 @@ class BarCodeAuthPaymentServiceImplTest {
         when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
                 anyString(), eq(initiativeId))).thenReturn(trx);
 
-        doThrow(new OperationNotAllowedException(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
-                "Cannot operate on transaction with transactionId [%s] in status %s".formatted(trx.getId(), trx.getStatus())))
-                .when(commonAuthServiceMock).checkNotAllowPreviewOperation(trx);
-
         OperationNotAllowedException ex = assertThrows(OperationNotAllowedException.class,
                 () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 90000L));
 
         assertEquals(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED, ex.getCode());
         verifyNoInteractions(barcodeBudgetService);
         verify(commonAuthServiceMock, never()).previewPayment(any(), any());
+    }
+
+    @Test
+    void previewPayment_alreadyAuthorizedDoesNotQuoteAgain() {
+        var trx = TransactionFaker.mockInstance(1, SyncTrxStatus.AUTHORIZED);
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), eq(trx.getInitiativeId()))).thenReturn(trx);
+
+        assertThrows(TransactionAlreadyAuthorizedException.class,
+                () -> barCodeAuthPaymentService.previewPayment(trx.getInitiativeId(), "trxCode", Map.of(), 90000L));
+        verifyNoInteractions(barcodeBudgetService);
     }
 
     @Test
@@ -230,7 +238,7 @@ class BarCodeAuthPaymentServiceImplTest {
         try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
             evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
                     any(BarcodeRewardPolicy.class), anyLong(), any(), any(Budget.class), any(Voucher.class)))
-                    .thenReturn(new Evaluation(Outcome.REWARDED, -1L, 0L, 0));
+                    .thenReturn(new Evaluation(Outcome.REWARDED, -1L, 0L));
 
             TransactionInvalidException ex = assertThrows(TransactionInvalidException.class,
                     () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 1_000L));
@@ -253,7 +261,7 @@ class BarCodeAuthPaymentServiceImplTest {
         try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
             evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
                     any(BarcodeRewardPolicy.class), anyLong(), any(), any(Budget.class), any(Voucher.class)))
-                    .thenReturn(new Evaluation(Outcome.REWARDED, 50_000L, 0L, 0));
+                    .thenReturn(new Evaluation(Outcome.REWARDED, 50_000L, 0L));
 
             TransactionInvalidException ex = assertThrows(TransactionInvalidException.class,
                     () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 1_000L));
