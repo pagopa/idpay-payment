@@ -21,12 +21,14 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -41,8 +43,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -54,13 +58,15 @@ class RetrieveActiveBarcodeTest {
     private TransactionRepository transactionRepository;
     @Mock
     private RewardRuleRepository rewardRuleRepository;
+    @Mock
+    private PlatformTransactionManager transactionManager;
     private final TransactionMapper transactionMapper = new TransactionMapper(5, 10, "url", "url");
 
     private RetrieveActiveBarcode retrieveActiveBarcode;
 
     @BeforeEach
     void setUp() {
-        retrieveActiveBarcode = new RetrieveActiveBarcodeImpl(transactionRepository,transactionMapper, rewardRuleRepository);
+        retrieveActiveBarcode = new RetrieveActiveBarcodeImpl(transactionRepository,transactionMapper, rewardRuleRepository, transactionManager);
     }
 
     private void mockInitiativeConfig(boolean toIncluded, String initiativeId) {
@@ -469,17 +475,30 @@ class RetrieveActiveBarcodeTest {
     }
 
     @Test
-    void retrieveMethods_ReadCountAndSelectionInSameSnapshot() throws NoSuchMethodException {
-        assertReadOnlyRepeatableRead(RetrieveActiveBarcodeImpl.class.getMethod(
-                "findOldestNotAuthorized", String.class, String.class));
-        assertReadOnlyRepeatableRead(RetrieveActiveBarcodeImpl.class.getMethod(
-                "findNotAuthorized", String.class, String.class, BarcodeRetrieveMode.class));
-    }
+    void retrieveMethods_ResolveLimitBeforeOpeningReadSnapshot() {
+        mockInitiativeConfig(false, INITIATIVE_ID);
+        Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
+        givenUserBarcodeTransactions(trxCreated);
 
-    private static void assertReadOnlyRepeatableRead(java.lang.reflect.Method method) {
-        Transactional transactional = method.getAnnotation(Transactional.class);
-        Assertions.assertNotNull(transactional, method.getName() + " must be transactional");
-        Assertions.assertTrue(transactional.readOnly());
-        Assertions.assertEquals(Isolation.REPEATABLE_READ, transactional.isolation());
+        retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
+        retrieveActiveBarcode.findNotAuthorized(USER_ID, INITIATIVE_ID, BarcodeRetrieveMode.LATEST);
+
+        // MongoDB is read (cold cache) before the PostgreSQL transaction is opened,
+        // then count and selection run inside the same read-only REPEATABLE_READ transaction
+        InOrder inOrder = inOrder(rewardRuleRepository, transactionManager, transactionRepository);
+        inOrder.verify(rewardRuleRepository).findById(INITIATIVE_ID);
+        inOrder.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
+        inOrder.verify(transactionRepository).countByUserIdAndInitiativeIdAndChannelAndStatusIn(
+                eq(USER_ID), eq(INITIATIVE_ID), eq(TRX_CHANNEL_BARCODE), anyCollection());
+        inOrder.verify(transactionRepository).findByUserIdAndInitiativeIdAndChannelAndStatus(
+                eq(USER_ID), eq(INITIATIVE_ID), eq(TRX_CHANNEL_BARCODE), eq(SyncTrxStatus.CREATED), any(Pageable.class));
+        inOrder.verify(transactionManager).commit(any());
+
+        ArgumentCaptor<TransactionDefinition> definitions = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactionManager, times(2)).getTransaction(definitions.capture());
+        definitions.getAllValues().forEach(definition -> {
+            Assertions.assertTrue(definition.isReadOnly());
+            Assertions.assertEquals(TransactionDefinition.ISOLATION_REPEATABLE_READ, definition.getIsolationLevel());
+        });
     }
 }

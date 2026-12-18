@@ -19,8 +19,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -41,15 +42,21 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     private final TransactionRepository transactionRepository;
     private final TransactionMapper transactionMapper;
     private final RewardRuleRepository rewardRuleRepository;
+    private final TransactionTemplate readSnapshotTemplate;
 
-    public RetrieveActiveBarcodeImpl(TransactionRepository transactionRepository, TransactionMapper transactionMapper, RewardRuleRepository rewardRuleRepository) {
+    public RetrieveActiveBarcodeImpl(TransactionRepository transactionRepository,
+                                     TransactionMapper transactionMapper,
+                                     RewardRuleRepository rewardRuleRepository,
+                                     PlatformTransactionManager transactionManager) {
         this.transactionRepository = transactionRepository;
         this.transactionMapper = transactionMapper;
         this.rewardRuleRepository = rewardRuleRepository;
+        this.readSnapshotTemplate = new TransactionTemplate(transactionManager);
+        this.readSnapshotTemplate.setReadOnly(true);
+        this.readSnapshotTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     @Override
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TransactionBarCodeResponse findOldestNotAuthorized(String userId, String initiativeId) {
         return findActiveBarcode(userId, initiativeId, BarcodeRetrieveMode.OLDEST,
                 page -> transactionRepository.findByUserIdAndInitiativeIdAndChannelAndStatus(
@@ -57,7 +64,6 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     }
 
     @Override
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TransactionBarCodeResponse findNotAuthorized(String userId, String initiativeId, BarcodeRetrieveMode mode) {
         return findActiveBarcode(userId, initiativeId, mode,
                 page -> transactionRepository.findNotExpiredByUserIdAndInitiativeIdAndChannelAndStatus(
@@ -66,32 +72,36 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     }
 
     /**
-     * Shared selection flow: checks the authorization limit, then runs the version-specific
-     * candidate query (evaluated after the limit check, so "now" is acquired after the reads)
-     * limited to the first CREATED transaction ordered by trxDate.
-     * Callers run it in a read-only REPEATABLE_READ transaction, so the count and the selection
-     * share one snapshot: an authorization committed in between cannot make the limit check and
-     * the selected voucher disagree.
+     /**
+     * Shared transaction selection flow.
+     *
+     * Resolves the initiative limit before opening the PostgreSQL transaction
+     * to avoid holding a connection during the MongoDB lookup.
+     *
+     * Count and selection execute within the same read-only REPEATABLE_READ
+     * transaction to ensure a consistent snapshot.
      */
     private TransactionBarCodeResponse findActiveBarcode(
             String userId,
             String initiativeId,
             BarcodeRetrieveMode mode,
             Function<Pageable, List<Transaction>> candidateQuery) {
-        checkMaxAuthorizations(userId, initiativeId);
+        Long initiativeMaxTrxNumber = getMaxTrxNumberForInitiative(initiativeId);
 
         Pageable firstByTrxDate = PageRequest.of(0, 1, Sort.by(
                 mode == BarcodeRetrieveMode.LATEST ? Sort.Direction.DESC : Sort.Direction.ASC,
                 TRX_DATE_FIELD));
 
-        return candidateQuery.apply(firstByTrxDate).stream()
-                .findFirst()
-                .map(transactionMapper::activeBarCodeToTransactionResponse)
-                .orElseThrow(() -> new TransactionNotFoundOrExpiredException(NO_ACTIVE_TRANSACTION_FOUND_FOR_USER));
+        return readSnapshotTemplate.execute(status -> {
+            checkMaxAuthorizations(userId, initiativeId, initiativeMaxTrxNumber);
+            return candidateQuery.apply(firstByTrxDate).stream()
+                    .findFirst()
+                    .map(transactionMapper::activeBarCodeToTransactionResponse)
+                    .orElseThrow(() -> new TransactionNotFoundOrExpiredException(NO_ACTIVE_TRANSACTION_FOUND_FOR_USER));
+        });
     }
 
-    private void checkMaxAuthorizations(String userId, String initiativeId) {
-        Long initiativeMaxTrxNumber = getMaxTrxNumberForInitiative(initiativeId);
+    private void checkMaxAuthorizations(String userId, String initiativeId, Long initiativeMaxTrxNumber) {
         if (initiativeMaxTrxNumber == null) {
             return;
         }
