@@ -15,7 +15,7 @@ import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionRejectedException;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.Identity;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.ExpectedTransaction;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.Preparation;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredService;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesOperation;
@@ -180,21 +180,27 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     private AuthPaymentDTO authorize(Transaction payment, AuthBarCodePaymentDTO request,
                                      String merchantId, String pointOfSaleId, String acquirerId) {
         BarcodeAuthorizationTransaction.checkStatus(payment);
-        var identity = Identity.from(payment);
+        var expectedTransaction = ExpectedTransaction.from(payment);
         var properties = validateAdditionalProperties(payment, request.getAdditionalProperties(),
                 BarCodeAdditionalPropertiesOperation.AUTHORIZE);
-        PointOfSaleDTO pointOfSale = merchantConnector.getPointOfSale(merchantId, pointOfSaleId, identity.initiativeId());
-        var policy = barcodeBudgetService.requirePolicy(identity.initiativeId());
-        WalletDTO wallet = commonAuthService.checkWalletStatusAndReturn(identity.initiativeId(), identity.userId());
-        var beneficiaryKey = barcodeBudgetService.resolveBudgetKey(policy, identity.userId(), wallet.getFamilyId());
+        PointOfSaleDTO pointOfSale = merchantConnector.getPointOfSale(
+                merchantId, pointOfSaleId, expectedTransaction.initiativeId());
+        var policy = barcodeBudgetService.requirePolicy(expectedTransaction.initiativeId());
+        WalletDTO wallet = commonAuthService.checkWalletStatusAndReturn(
+                expectedTransaction.initiativeId(), expectedTransaction.userId());
+        var beneficiaryKey = barcodeBudgetService.resolveBudgetKey(
+                policy, expectedTransaction.userId(), wallet.getFamilyId());
         var preparation = new Preparation(policy, beneficiaryKey, request.getAmountCents(), request.getIdTrxAcquirer(),
                 merchantId, pointOfSaleId, acquirerId, pointOfSale, wallet.getFamilyId(), properties);
-        AuthPaymentDTO response = barcodeAuthorization.authorize(identity, preparation);
+        AuthPaymentDTO response = barcodeAuthorization.authorize(expectedTransaction, preparation);
         if (response.getStatus() == SyncTrxStatus.REJECTED) {
             if (response.getRejectionReasons().contains(RewardConstants.INITIATIVE_REJECTION_REASON_BUDGET_EXHAUSTED)) {
-                throw new BudgetExhaustedException("Budget exhausted for the current user and initiative [%s]".formatted(identity.initiativeId()));
+                throw new BudgetExhaustedException(
+                        "Budget exhausted for the current user and initiative [%s]"
+                                .formatted(expectedTransaction.initiativeId()));
             }
-            throw new TransactionRejectedException("Transaction with transactionId [%s] is rejected".formatted(identity.id()));
+            throw new TransactionRejectedException(
+                    "Transaction with transactionId [%s] is rejected".formatted(expectedTransaction.id()));
         }
         return response;
     }

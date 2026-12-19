@@ -21,7 +21,7 @@ import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepositoryImpl;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.Identity;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.ExpectedTransaction;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.Preparation;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredService;
 import it.gov.pagopa.payment.service.payment.barcode.validation.BarCodeAdditionalPropertiesValidationResolver;
@@ -361,13 +361,13 @@ class BarcodeAuthorizationPostgresTest {
                 .amountCents(200L).additionalProperties(PROPERTIES).build(), "merchant", "pos", "acquirer");
     }
 
-    private Identity insertPayment(String id, long cap, long revision) {
+    private ExpectedTransaction insertPayment(String id, long cap, long revision) {
         jdbc.update("""
                 INSERT INTO %stransaction (id, "trxCode", "initiativeId", "userId", "operationType", status, "trxDate",
                     "trxEndDate", "amountCents", "voucherAmountCents", "extendedAuthorization", channel, "transactionRevision")
                 VALUES (?, ?, 'initiative', 'user', '00', 'CREATED', now(), now() + interval '10 minutes', 0, ?, false, 'BARCODE', ?)
                 """.formatted(SCHEMA), id, id, cap, revision);
-        return new Identity(id, "initiative", id, "user", "BARCODE", false, cap);
+        return new ExpectedTransaction(id, "initiative", id, "user", "BARCODE", false, cap);
     }
 
     private static BarcodeRewardPolicy policy(Long maxAuthorizations) {

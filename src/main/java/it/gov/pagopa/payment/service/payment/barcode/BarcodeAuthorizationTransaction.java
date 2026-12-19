@@ -45,10 +45,10 @@ class BarcodeAuthorizationTransaction {
 
     // Row locks acquired here are held until the enclosing transaction completes.
     @Transactional(transactionManager = "transactionManager", isolation = Isolation.READ_COMMITTED)
-    public AuthPaymentDTO authorize(Identity identity, Preparation preparation) {
-        Transaction payment = lockPayment(identity.id(), identity.trxCode());
-        if (!identity.equals(Identity.from(payment))) {
-            throw notFound(identity.trxCode());
+    public AuthPaymentDTO authorize(ExpectedTransaction expectedTransaction, Preparation preparation) {
+        Transaction payment = lockPayment(expectedTransaction.id(), expectedTransaction.trxCode());
+        if (!expectedTransaction.equals(ExpectedTransaction.from(payment))) {
+            throw notFound(expectedTransaction.trxCode());
         }
         OffsetDateTime now = OffsetDateTime.now(ROME);
         // Fail fast before contending on the shared beneficiary budget.
@@ -191,10 +191,11 @@ class BarcodeAuthorizationTransaction {
                 .additionalProperties(payment.getAdditionalProperties());
     }
 
-    record Identity(String id, String initiativeId, String trxCode, String userId, String channel,
-                    Boolean extended, Long voucherCap) {
-        static Identity from(Transaction payment) {
-            return new Identity(payment.getId(), payment.getInitiativeId(), payment.getTrxCode(), payment.getUserId(),
+    // Keep the pre-lock values separate from the mutable JPA entity, which refresh() can update.
+    record ExpectedTransaction(String id, String initiativeId, String trxCode, String userId, String channel,
+                               Boolean extended, Long voucherCap) {
+        static ExpectedTransaction from(Transaction payment) {
+            return new ExpectedTransaction(payment.getId(), payment.getInitiativeId(), payment.getTrxCode(), payment.getUserId(),
                     payment.getChannel(), payment.getExtendedAuthorization(), payment.getVoucherAmountCents());
         }
     }
