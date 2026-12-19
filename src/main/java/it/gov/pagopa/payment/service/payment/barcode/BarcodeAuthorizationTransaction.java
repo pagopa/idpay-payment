@@ -43,6 +43,7 @@ class BarcodeAuthorizationTransaction {
     private final BeneficiaryBudgetRepository budgets;
     private final BarcodeSpendAllocationRepository allocations;
 
+    // Row locks acquired here are held until the enclosing transaction completes.
     @Transactional(transactionManager = "transactionManager", isolation = Isolation.READ_COMMITTED)
     public AuthPaymentDTO authorize(Identity identity, Preparation preparation) {
         Transaction payment = lockPayment(identity.id(), identity.trxCode());
@@ -50,6 +51,7 @@ class BarcodeAuthorizationTransaction {
             throw notFound(identity.trxCode());
         }
         OffsetDateTime now = OffsetDateTime.now(ROME);
+        // Fail fast before contending on the shared beneficiary budget.
         checkExpiry(payment, now);
         checkStatus(payment);
         var policy = preparation.policy();
@@ -58,6 +60,7 @@ class BarcodeAuthorizationTransaction {
         }
         var budget = budgets.findByKeyForUpdate(preparation.key())
                 .orElseThrow(BarcodeBudgetService::missingBudget);
+        // The budget lock may wait; recheck time-based eligibility before applying the spend.
         now = OffsetDateTime.now(ROME);
         checkExpiry(payment, now);
         if (!policy.isActiveOn(now.toLocalDate())) {
