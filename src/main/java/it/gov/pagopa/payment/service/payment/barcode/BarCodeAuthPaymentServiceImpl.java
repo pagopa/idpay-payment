@@ -145,7 +145,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
                             initiativeId);
             final AuthPaymentDTO authPaymentDTO;
             if (transaction != null && barcodeBudgetService.appliesTo(transaction.getChannel())) {
-                authPaymentDTO = authorizeWithPaymentBudget(transaction, authBarCodePaymentDTO, merchantId, pointOfSaleId, acquirerId);
+                authPaymentDTO = authorize(transaction, authBarCodePaymentDTO, merchantId, pointOfSaleId, acquirerId);
             } else {
                 commonAuthService.checkAuth(trxCode, transaction);
                 var properties = validateAdditionalProperties(transaction, authBarCodePaymentDTO.getAdditionalProperties(),
@@ -177,8 +177,8 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         }
     }
 
-    private AuthPaymentDTO authorizeWithPaymentBudget(Transaction payment, AuthBarCodePaymentDTO request,
-                                                       String merchantId, String pointOfSaleId, String acquirerId) {
+    private AuthPaymentDTO authorize(Transaction payment, AuthBarCodePaymentDTO request,
+                                     String merchantId, String pointOfSaleId, String acquirerId) {
         BarcodeAuthorizationTransaction.checkStatus(payment);
         var identity = Identity.from(payment);
         var properties = validateAdditionalProperties(payment, request.getAdditionalProperties(),
