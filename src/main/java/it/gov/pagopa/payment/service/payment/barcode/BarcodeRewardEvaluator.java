@@ -11,10 +11,10 @@ public final class BarcodeRewardEvaluator {
     private BarcodeRewardEvaluator() {
     }
 
-    public record Budget(long initialAmountCents, long allocatedSpendCents, long previousCount) {
+    public record Budget(long initialAmountCents, long allocatedSpendCents, long authorizationCount) {
         public Budget {
             if (initialAmountCents < 0 || allocatedSpendCents < 0 || allocatedSpendCents > initialAmountCents
-                    || previousCount < 0) {
+                    || authorizationCount < 0) {
                 throw new IllegalArgumentException("Invalid beneficiary budget or count");
             }
         }
@@ -52,12 +52,14 @@ public final class BarcodeRewardEvaluator {
         TRANSACTION_PRODUCT_TYPE_NOT_VALID
     }
 
-    public record Evaluation(Outcome outcome, long rewardCents, long availableAfterCents, int countDelta) {
+    public record Evaluation(Outcome outcome, long rewardCents, long providedRewardCents) {
+        private Evaluation(Outcome rejection) {
+            this(rejection, 0, 0);
+        }
     }
 
     /**
-     * Evaluates against the supplied snapshot without reserving anything. The delta describes the
-     * policy's counter outcome, not permission to persist a rejection, refund, or replay.
+     * Evaluates against the supplied snapshot without reserving anything.
      */
     public static Evaluation evaluate(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
                                       Budget budget, Voucher voucher) {
@@ -67,35 +69,30 @@ public final class BarcodeRewardEvaluator {
 
         long available = budget.availableCents();
         if (eligibleAmountCents <= 0) {
-            return new Evaluation(Outcome.INVALID_AMOUNT, 0, available, 0);
+            return new Evaluation(Outcome.INVALID_AMOUNT);
         }
         if (available == 0) {
-            return new Evaluation(Outcome.BUDGET_EXHAUSTED, 0, 0, 0);
+            return new Evaluation(Outcome.BUDGET_EXHAUSTED);
         }
 
-        if (policy.countRange() != null && !policy.countRange().allowsNext(budget.previousCount())) {
-            return new Evaluation(Outcome.TRX_RULE_TRXCOUNT_FAIL, 0, available, 1);
+        if (policy.maxAuthorizations() != null && budget.authorizationCount() >= policy.maxAuthorizations()) {
+            return new Evaluation(Outcome.TRX_RULE_TRXCOUNT_FAIL);
         }
 
         long calculatedRewardCents = calculateReward(policy, eligibleAmountCents);
         if (calculatedRewardCents == 0) {
-            return new Evaluation(Outcome.NO_REWARD, 0, available, 0);
+            return new Evaluation(Outcome.NO_REWARD);
         }
 
         Long productCap = null;
         if (policy.productCapsCents() != null) {
             productCap = productType == null ? null : policy.productCapsCents().get(productType);
             if (productCap == null) {
-                return new Evaluation(Outcome.TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, available, 0);
+                return new Evaluation(Outcome.TRANSACTION_PRODUCT_TYPE_NOT_VALID);
             }
         }
-        return applyConfiguredCaps(voucher.capCents(), Math.min(calculatedRewardCents, available), available, productCap);
-    }
-
-    private static Evaluation applyConfiguredCaps(long voucherCapCents, long reward, long available, Long productCap) {
-        long cappedReward = applyCap(reward, productCap);
-        cappedReward = applyCap(cappedReward, voucherCapCents);
-        return new Evaluation(Outcome.REWARDED, cappedReward, available - cappedReward, 1);
+        long cappedReward = applyCap(Math.min(calculatedRewardCents, available), productCap);
+        return new Evaluation(Outcome.REWARDED, Math.min(cappedReward, voucher.capCents()), calculatedRewardCents);
     }
 
     private static long calculateReward(BarcodeRewardPolicy policy, long amountCents) {

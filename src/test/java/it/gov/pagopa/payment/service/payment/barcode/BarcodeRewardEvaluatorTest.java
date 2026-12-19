@@ -1,7 +1,6 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
-import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
@@ -30,21 +29,21 @@ class BarcodeRewardEvaluatorTest {
     @ParameterizedTest
     @CsvSource({"30,15,4", "30,16,5", "30.00504,10000,3000", "30.00506,10000,3001"})
     void matchesCalculatorPercentageAndWholeCentRounding(String percentage, long amount, long reward) {
-        assertEquals(new Evaluation(REWARDED, reward, 10_000 - reward, 1),
+        assertEquals(new Evaluation(REWARDED, reward, reward),
                 evaluate(policy(percentage, null, null), amount, null, FULL_BUDGET, FULL_BUDGET_VOUCHER));
     }
 
     @Test
     void distinguishesInvalidAmountNoRewardAndExhaustion() {
-        assertEquals(new Evaluation(INVALID_AMOUNT, 0, 10_000, 0),
+        assertEquals(new Evaluation(INVALID_AMOUNT, 0, 0),
                 evaluate(FLAT, 0, null, FULL_BUDGET, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(NO_REWARD, 0, 10_000, 0),
+        assertEquals(new Evaluation(NO_REWARD, 0, 0),
                 evaluate(FLAT, 1, null, FULL_BUDGET, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(NO_REWARD, 0, 10_000, 0),
+        assertEquals(new Evaluation(NO_REWARD, 0, 0),
                 evaluate(policy("0", null, null), 100, null, FULL_BUDGET, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(REWARDED, 500, 0, 1),
+        assertEquals(new Evaluation(REWARDED, 500, 3_000),
                 evaluate(FLAT, 10_000, null, new Budget(10_000, 9_500, 1), FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(BUDGET_EXHAUSTED, 0, 0, 0),
+        assertEquals(new Evaluation(BUDGET_EXHAUSTED, 0, 0),
                 evaluate(FLAT, 10_000, null, new Budget(10_000, 10_000, 2), FULL_BUDGET_VOUCHER));
     }
 
@@ -65,37 +64,37 @@ class BarcodeRewardEvaluatorTest {
     void decoderUsesEnrichedProductTypeAndDoesNotSubtractAggregateSpendFromProductOrVoucherLimits() {
         var decoder = policy("100", PRODUCT_CAPS, null);
         var budget = new Budget(15_000, 4_000, 1);
-        assertEquals(new Evaluation(REWARDED, 3_000, 8_000, 1),
+        assertEquals(new Evaluation(REWARDED, 3_000, 8_000),
                 evaluate(decoder, 8_000, "type-a", budget, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(REWARDED, 7_000, 4_000, 1),
+        assertEquals(new Evaluation(REWARDED, 7_000, 8_000),
                 evaluate(decoder, 8_000, "type-b", budget, FULL_BUDGET_VOUCHER));
         for (String unknown : new String[]{null, "unknown"}) {
-            assertEquals(new Evaluation(TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, 11_000, 0),
+            assertEquals(new Evaluation(TRANSACTION_PRODUCT_TYPE_NOT_VALID, 0, 0),
                     evaluate(decoder, 8_000, unknown, budget, FULL_BUDGET_VOUCHER));
         }
     }
 
     @Test
     void countRuleFailurePrecedesProductTypeFailureAndRoundedZeroReward() {
-        var oneSpend = policy("30", PRODUCT_CAPS, new CountRange(null, false, 1L, true));
-        assertEquals(new Evaluation(REWARDED, 30, 9_970, 1),
+        var oneSpend = policy("30", PRODUCT_CAPS, 1L);
+        assertEquals(new Evaluation(REWARDED, 30, 30),
                 evaluate(oneSpend, 100, "type-a", FULL_BUDGET, FULL_BUDGET_VOUCHER));
         var after = new Budget(10_000, 30, 1);
-        assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 9_970, 1),
+        assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 0),
                 evaluate(oneSpend, 100, "type-a", after, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 9_970, 1),
+        assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 0),
                 evaluate(oneSpend, 100, "unknown", after, FULL_BUDGET_VOUCHER));
-        assertEquals(new Evaluation(NO_REWARD, 0, 10_000, 0),
+        assertEquals(new Evaluation(NO_REWARD, 0, 0),
                 evaluate(oneSpend, 1, "type-a", FULL_BUDGET, FULL_BUDGET_VOUCHER));
         var zeroProductCap = policy("30", Map.of("type-a", 0L), null);
-        assertEquals(new Evaluation(REWARDED, 0, 10_000, 1),
+        assertEquals(new Evaluation(REWARDED, 0, 30),
                 evaluate(zeroProductCap, 100, "type-a", FULL_BUDGET, FULL_BUDGET_VOUCHER));
     }
 
     @ParameterizedTest
-    @CsvSource({"0,false", "1,true", "3,true", "4,false"})
-    void countUsesTheCurrentAttemptWithInclusiveAndExclusiveBounds(long previousCount, boolean rewarded) {
-        var policy = policy("30", null, new CountRange(2L, true, 5L, false));
+    @CsvSource({"0,true", "3,true", "4,false", "5,false"})
+    void countAllowsAuthorizationsUpToTheMaximum(long previousCount, boolean rewarded) {
+        var policy = policy("30", null, 4L);
         Budget budget = new Budget(10_000, 0, previousCount);
         assertEquals(rewarded ? REWARDED : TRX_RULE_TRXCOUNT_FAIL,
                 evaluate(policy, 100, null, budget, FULL_BUDGET_VOUCHER).outcome());
@@ -114,22 +113,22 @@ class BarcodeRewardEvaluatorTest {
         var first = new Budget(700, 0, 0);
         var second = new Budget(700, 500, 1);
         var voucher = Voucher.atIssuance(500L, first);
-        assertEquals(new Evaluation(REWARDED, 500, 200, 1), evaluate(FLAT, 2_000, null, first, voucher));
-        assertEquals(new Evaluation(REWARDED, 200, 0, 1), evaluate(FLAT, 2_000, null, second, voucher));
-        assertEquals(new Evaluation(BUDGET_EXHAUSTED, 0, 0, 0),
+        assertEquals(new Evaluation(REWARDED, 500, 600), evaluate(FLAT, 2_000, null, first, voucher));
+        assertEquals(new Evaluation(REWARDED, 200, 600), evaluate(FLAT, 2_000, null, second, voucher));
+        assertEquals(new Evaluation(BUDGET_EXHAUSTED, 0, 0),
                 evaluate(FLAT, 2_000, null, new Budget(700, 700, 2), voucher));
         var afterVoid = new Budget(700, 200, 1);
-        assertEquals(new Evaluation(REWARDED, 500, 0, 1), evaluate(FLAT, 2_000, null, afterVoid, voucher));
+        assertEquals(new Evaluation(REWARDED, 500, 600), evaluate(FLAT, 2_000, null, afterVoid, voucher));
     }
 
     @Test
     void appliesConfiguredProductAndCountRulesWithAnyVoucherCap() {
         var voucher = Voucher.atIssuance(100L, FULL_BUDGET);
         var productPolicy = policy("30", PRODUCT_CAPS, null);
-        var countPolicy = policy("30", null, new CountRange(null, false, 1L, true));
-        assertEquals(new Evaluation(REWARDED, 100, 9_900, 1),
+        var countPolicy = policy("30", null, 1L);
+        assertEquals(new Evaluation(REWARDED, 100, 300),
                 evaluate(productPolicy, 1_000, "type-a", FULL_BUDGET, voucher));
-        assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 9_970, 1),
+        assertEquals(new Evaluation(TRX_RULE_TRXCOUNT_FAIL, 0, 0),
                 evaluate(countPolicy, 1_000, null, new Budget(10_000, 30, 1), voucher));
     }
 
@@ -138,7 +137,7 @@ class BarcodeRewardEvaluatorTest {
         return BarcodeRewardEvaluator.evaluate(policy, eligibleAmountCents, productType, budget, voucher);
     }
 
-    private static BarcodeRewardPolicy policy(String percentage, Map<String, Long> productCaps, CountRange count) {
+    private static BarcodeRewardPolicy policy(String percentage, Map<String, Long> productCaps, Long count) {
         return new BarcodeRewardPolicy(new SnapshotId("initiative", Instant.EPOCH), NF,
                 LocalDate.MIN, LocalDate.MAX, new BigDecimal(percentage), productCaps, count);
     }

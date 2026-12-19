@@ -199,7 +199,7 @@ class BarcodeBudgetFlowTest {
         when(policies.getPublishedPolicy(ID)).thenReturn(new BarcodeRewardPolicy(
                 new BarcodeRewardPolicy.SnapshotId(ID, REVISION), NF, LocalDate.MIN, LocalDate.MAX,
                 BigDecimal.valueOf(70), null,
-                new BarcodeRewardPolicy.CountRange(null, false, 1L, true)));
+                1L));
         stubBudget(500);
         when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
 
@@ -341,7 +341,7 @@ class BarcodeBudgetFlowTest {
                 List.of(new NoOpBarCodeAdditionalPropertiesValidationStrategy()), new BarCodeAdditionalPropertiesValidationProperties());
         var expiredService = new BarCodeAuthorizationExpiredServiceImpl(transactions, 15, calculator, audit);
         return new BarCodeAuthPaymentServiceImpl(
-                expiredService, null, commonAuth, decrypt, validation, inputs(), audit);
+                expiredService, null, commonAuth, decrypt, validation, inputs(), null, audit);
     }
 
     private void stubPublication(Instant revision, Map<String, Long> productCaps) {
