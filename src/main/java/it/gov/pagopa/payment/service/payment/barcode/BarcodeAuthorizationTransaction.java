@@ -73,7 +73,7 @@ class BarcodeAuthorizationTransaction {
             return reject(payment, preparation, now, rejectionReasons(live.outcome()));
         }
 
-        var committed = budgets.applyAuthorization(budget, live.rewardCents(), 1, preparation.amountCents());
+        var committed = budgets.applyAuthorization(budget, live.rewardCents(), preparation.amountCents());
         allocations.insert(payment.getId(), budget.key(), live.rewardCents(), preparation.amountCents());
         var counters = RewardCounters.builder()
                 .initiativeBudgetCents(committed.initialAmountCents())

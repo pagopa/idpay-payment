@@ -323,11 +323,11 @@ class BarcodeAuthorizationPostgresTest {
                 """.formatted(SCHEMA), Boolean.class, id));
     }
 
-    private BarCodeAuthPaymentServiceImpl endpoint(Identity payment, BarcodeRewardPolicy policy) {
+    private BarCodeAuthPaymentServiceImpl endpoint(ExpectedTransaction payment, BarcodeRewardPolicy policy) {
         return endpoint(payment, policy, mock(CommonAuthServiceImpl.class));
     }
 
-    private BarCodeAuthPaymentServiceImpl endpoint(Identity payment, BarcodeRewardPolicy policy,
+    private BarCodeAuthPaymentServiceImpl endpoint(ExpectedTransaction payment, BarcodeRewardPolicy policy,
                                                     CommonAuthServiceImpl commonAuth) {
         var scan = mock(BarCodeAuthorizationExpiredService.class);
         var merchant = mock(MerchantConnector.class);
@@ -356,7 +356,7 @@ class BarcodeAuthorizationPostgresTest {
         return new BarCodeAuthPaymentServiceImpl(scan, merchant, commonAuth, null, validation, inputs, authorization, audit);
     }
 
-    private AuthPaymentDTO authorize(BarCodeAuthPaymentServiceImpl service, Identity attempt) {
+    private AuthPaymentDTO authorize(BarCodeAuthPaymentServiceImpl service, ExpectedTransaction attempt) {
         return service.authPayment("initiative", attempt.trxCode(), AuthBarCodePaymentDTO.builder()
                 .amountCents(200L).additionalProperties(PROPERTIES).build(), "merchant", "pos", "acquirer");
     }
