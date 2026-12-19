@@ -47,8 +47,8 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public BeneficiaryBudget applyAuthorization(BeneficiaryBudget locked, long spendCents,
-                                                long amountDeltaCents) {
-        if (spendCents < 0 || amountDeltaCents < 0) {
+                                                long transactionAmountCents) {
+        if (spendCents < 0 || transactionAmountCents < 0) {
             throw new IllegalArgumentException("Invalid authorization budget delta");
         }
         var key = locked.key();
@@ -56,7 +56,7 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
                 UPDATE "idpay-pagamenti".beneficiary_budget
                 SET allocated_spend_cents = allocated_spend_cents + :spendCents,
                     transaction_count = transaction_count + 1,
-                    total_amount_cents = total_amount_cents + :amountDeltaCents,
+                    total_amount_cents = total_amount_cents + :transactionAmountCents,
                     budget_version = budget_version + 1
                 WHERE initiative_id = :initiativeId
                   AND beneficiary_type = :beneficiaryType
@@ -65,7 +65,7 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
                 RETURNING initial_amount_cents, allocated_spend_cents, transaction_count, budget_version, total_amount_cents
                 """, key)
                 .param("spendCents", spendCents)
-                .param("amountDeltaCents", amountDeltaCents)
+                .param("transactionAmountCents", transactionAmountCents)
                 .param("version", locked.budgetVersion())
                 .query((rs, rowNum) -> mapBudget(key, rs))
                 .optional()

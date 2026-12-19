@@ -66,15 +66,15 @@ class BarcodeAuthorizationTransaction {
         if (!policy.isActiveOn(now.toLocalDate())) {
             return reject(payment, preparation, now, List.of());
         }
-        var live = BarcodeBudgetService.evaluateReward(policy, preparation.amountCents(),
+        var live = BarcodeBudgetService.evaluateReward(policy, preparation.transactionAmountCents(),
                 preparation.additionalProperties().get(BarcodeBudgetService.PRODUCT_TYPE_KEY),
                 budget, payment.getVoucherAmountCents());
         if (live.outcome() != Outcome.REWARDED) {
             return reject(payment, preparation, now, rejectionReasons(live.outcome()));
         }
 
-        var committed = budgets.applyAuthorization(budget, live.rewardCents(), preparation.amountCents());
-        allocations.insert(payment.getId(), budget.key(), live.rewardCents(), preparation.amountCents());
+        var committed = budgets.applyAuthorization(budget, live.rewardCents(), preparation.transactionAmountCents());
+        allocations.insert(payment.getId(), budget.key(), live.rewardCents(), preparation.transactionAmountCents());
         var counters = RewardCounters.builder()
                 .initiativeBudgetCents(committed.initialAmountCents())
                 .totalRewardCents(committed.allocatedSpendCents())
@@ -155,17 +155,17 @@ class BarcodeAuthorizationTransaction {
         payment.setInitiativeRejectionReasons(CommonPaymentUtilities.getInitiativeRejectionReason(payment.getInitiativeId(), reasons));
         payment.setTrxChargeDate(now);
         payment.setUpdateDate(now.toLocalDateTime());
-        setTransactionFields(payment, preparation.amountCents(), preparation.idTrxAcquirer(),
+        setTransactionFields(payment, preparation.transactionAmountCents(), preparation.idTrxAcquirer(),
                 preparation.merchantId(), preparation.pointOfSale(), preparation.acquirerId(), preparation.pointOfSaleId());
         payment.setAdditionalProperties(preparation.additionalProperties());
         payment.incrementTransactionRevision();
     }
 
-    static void setTransactionFields(Transaction payment, long amountCents, String idTrxAcquirer,
+    static void setTransactionFields(Transaction payment, long transactionAmountCents, String idTrxAcquirer,
                                      String merchantId, PointOfSaleDTO pointOfSale, String acquirerId,
                                      String pointOfSaleId) {
-        payment.setAmountCents(amountCents);
-        payment.setEffectiveAmountCents(amountCents);
+        payment.setAmountCents(transactionAmountCents);
+        payment.setEffectiveAmountCents(transactionAmountCents);
         payment.setIdTrxAcquirer(idTrxAcquirer);
         payment.setMerchantId(merchantId);
         payment.setBusinessName(pointOfSale.getBusinessName());
@@ -200,7 +200,7 @@ class BarcodeAuthorizationTransaction {
         }
     }
 
-    record Preparation(BarcodeRewardPolicy policy, BeneficiaryBudgetKey key, long amountCents, String idTrxAcquirer,
+    record Preparation(BarcodeRewardPolicy policy, BeneficiaryBudgetKey key, long transactionAmountCents, String idTrxAcquirer,
                        String merchantId, String pointOfSaleId, String acquirerId, PointOfSaleDTO pointOfSale,
                        String familyId, Map<String, String> additionalProperties) {
     }
