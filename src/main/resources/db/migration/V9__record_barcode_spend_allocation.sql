@@ -8,7 +8,6 @@ CREATE TABLE "idpay-pagamenti".barcode_spend_allocation (
     beneficiary_type VARCHAR(16) NOT NULL,
     beneficiary_id VARCHAR(64) NOT NULL,
     allocated_cents BIGINT NOT NULL CHECK (allocated_cents >= 0),
-    count_delta SMALLINT NOT NULL CHECK (count_delta IN (0, 1)),
     amount_delta_cents BIGINT NOT NULL CHECK (amount_delta_cents >= 0),
     FOREIGN KEY (initiative_id, beneficiary_type, beneficiary_id)
         REFERENCES "idpay-pagamenti".beneficiary_budget (initiative_id, beneficiary_type, beneficiary_id)
