@@ -158,6 +158,7 @@ class BarcodeAuthorizationTransaction {
         setTransactionFields(payment, preparation.transactionAmountCents(), preparation.idTrxAcquirer(),
                 preparation.merchantId(), preparation.pointOfSale(), preparation.acquirerId(), preparation.pointOfSaleId());
         payment.setAdditionalProperties(preparation.additionalProperties());
+        payment.setProductType(preparation.additionalProperties().get(BarcodeBudgetService.PRODUCT_TYPE_KEY));
         payment.incrementTransactionRevision();
     }
 

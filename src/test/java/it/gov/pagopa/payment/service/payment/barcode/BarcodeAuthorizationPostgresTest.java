@@ -307,7 +307,7 @@ class BarcodeAuthorizationPostgresTest {
                         "id":"second","trxCode":"second","operationType":"00","status":"AUTHORIZED",
                         "userId":"user","initiativeId":"initiative","merchantId":"merchant","pointOfSaleId":"pos",
                         "amountCents":200,"effectiveAmountCents":200,"voucherAmountCents":80,"amountCurrency":"EUR",
-                        "channel":"BARCODE","businessName":"Store","familyId":"family","rewardCents":20,
+                        "channel":"BARCODE","businessName":"Store","productType":"TV","familyId":"family","rewardCents":20,
                         "counterVersion":2,"extendedAuthorization":false,"additionalProperties":{"productType":"TV","productName":"Screen"},
                         "rejectionReasons":[],"initiativeRejectionReasons":{},
                         "rewards":{"initiative":{"initiativeId":"initiative","organizationId":"org",
