@@ -175,6 +175,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
 
     private AuthPaymentDTO authorize(Transaction payment, AuthBarCodePaymentDTO request,
                                      String merchantId, String pointOfSaleId, String acquirerId) {
+        // Fail fast before external lookups; authorization rechecks status after locking the payment.
         BarcodeAuthorizationTransaction.checkStatus(payment);
         var expectedTransaction = ExpectedTransaction.from(payment);
         var properties = validateAdditionalProperties(payment, request.getAdditionalProperties(),
