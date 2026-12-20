@@ -60,6 +60,9 @@ public final class BarcodeRewardEvaluator {
 
     /**
      * Evaluates against the supplied snapshot without reserving anything.
+     * The calculated reward is capped by the available budget, optional product cap, and voucher cap.
+     * For example, 20% of 10,000 cents calculates 2,000; with 1,500 available, a 1,200 product cap,
+     * and a 1,000 voucher cap, the awarded reward is 1,000 while providedRewardCents remains 2,000.
      */
     public static Evaluation evaluate(BarcodeRewardPolicy policy, long eligibleAmountCents, String productType,
                                       Budget budget, Voucher voucher) {
@@ -67,11 +70,11 @@ public final class BarcodeRewardEvaluator {
         Objects.requireNonNull(budget, "budget is required");
         Objects.requireNonNull(voucher, "voucher is required");
 
-        long available = budget.availableCents();
+        long availableBudgetCents = budget.availableCents();
         if (eligibleAmountCents <= 0) {
             return new Evaluation(Outcome.INVALID_AMOUNT);
         }
-        if (available == 0) {
+        if (availableBudgetCents == 0) {
             return new Evaluation(Outcome.BUDGET_EXHAUSTED);
         }
 
@@ -84,27 +87,24 @@ public final class BarcodeRewardEvaluator {
             return new Evaluation(Outcome.NO_REWARD);
         }
 
-        Long productCap = null;
+        Long productCapCents = null;
         if (policy.productCapsCents() != null) {
-            productCap = productType == null ? null : policy.productCapsCents().get(productType);
-            if (productCap == null) {
+            productCapCents = productType == null ? null : policy.productCapsCents().get(productType);
+            if (productCapCents == null) {
                 return new Evaluation(Outcome.TRANSACTION_PRODUCT_TYPE_NOT_VALID);
             }
         }
-        long cappedReward = applyCap(Math.min(calculatedRewardCents, available), productCap);
-        return new Evaluation(Outcome.REWARDED, Math.min(cappedReward, voucher.capCents()), calculatedRewardCents);
+        long cappedRewardCents = Math.min(calculatedRewardCents, availableBudgetCents);
+        if (productCapCents != null) {
+            cappedRewardCents = Math.min(cappedRewardCents, productCapCents);
+        }
+        cappedRewardCents = Math.min(cappedRewardCents, voucher.capCents());
+        return new Evaluation(Outcome.REWARDED, cappedRewardCents, calculatedRewardCents);
     }
 
     private static long calculateReward(BarcodeRewardPolicy policy, long amountCents) {
         BigDecimal factor = policy.percentage().setScale(4, RoundingMode.HALF_DOWN)
                 .movePointLeft(2).setScale(4, RoundingMode.HALF_DOWN);
         return factor.multiply(BigDecimal.valueOf(amountCents)).setScale(0, RoundingMode.HALF_DOWN).longValueExact();
-    }
-
-    private static long applyCap(long reward, Long cap) {
-        if (cap == null) {
-            return reward;
-        }
-        return Math.clamp(cap, 0, reward);
     }
 }
