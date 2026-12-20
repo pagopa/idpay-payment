@@ -52,14 +52,14 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
     private final BarcodeAuthorizationTransaction barcodeAuthorization;
     protected final AuditUtilities auditUtilities;
 
-    public BarCodeAuthPaymentServiceImpl(BarCodeAuthorizationExpiredService barCodeAuthorizationExpiredService,
-                                         MerchantConnector merchantConnector,
-                                         CommonAuthServiceImpl commonAuthService,
-                                         DecryptRestConnector decryptRestConnector,
-                                         BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver,
-                                         BarcodeBudgetService barcodeBudgetService,
-                                         BarcodeAuthorizationTransaction barcodeAuthorization,
-                                         AuditUtilities auditUtilities) {
+    BarCodeAuthPaymentServiceImpl(BarCodeAuthorizationExpiredService barCodeAuthorizationExpiredService,
+                                  MerchantConnector merchantConnector,
+                                  CommonAuthServiceImpl commonAuthService,
+                                  DecryptRestConnector decryptRestConnector,
+                                  BarCodeAdditionalPropertiesValidationResolver additionalPropertiesValidationResolver,
+                                  BarcodeBudgetService barcodeBudgetService,
+                                  BarcodeAuthorizationTransaction barcodeAuthorization,
+                                  AuditUtilities auditUtilities) {
         this.barCodeAuthorizationExpiredService = barCodeAuthorizationExpiredService;
         this.merchantConnector = merchantConnector;
         this.commonAuthService = commonAuthService;

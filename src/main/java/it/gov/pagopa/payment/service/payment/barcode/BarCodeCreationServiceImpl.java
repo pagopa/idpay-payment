@@ -50,14 +50,14 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private final int extendedAuthorizationExpirationMinutes;
 
 
-    protected BarCodeCreationServiceImpl(RewardRuleRepository rewardRuleRepository,
-                                         AuditUtilities auditUtilities,
-                                         TransactionMapper transactionMapper,
-                                         TransactionService transactionService,
-                                         CommonAuthServiceImpl commonAuthService,
-                                         BarcodeBudgetService barcodeBudgetService,
-                                         @Value("${app.bar-code.expirations.authorization-minutes}") int authorizationExpirationMinutes,
-                                         @Value("${app.bar-code.expirations.extended-authorization-minutes}") int extendedAuthorizationExpirationMinutes
+    BarCodeCreationServiceImpl(RewardRuleRepository rewardRuleRepository,
+                               AuditUtilities auditUtilities,
+                               TransactionMapper transactionMapper,
+                               TransactionService transactionService,
+                               CommonAuthServiceImpl commonAuthService,
+                               BarcodeBudgetService barcodeBudgetService,
+                               @Value("${app.bar-code.expirations.authorization-minutes}") int authorizationExpirationMinutes,
+                               @Value("${app.bar-code.expirations.extended-authorization-minutes}") int extendedAuthorizationExpirationMinutes
     ) {
         this.transactionMapper = transactionMapper;
         this.rewardRuleRepository = rewardRuleRepository;
