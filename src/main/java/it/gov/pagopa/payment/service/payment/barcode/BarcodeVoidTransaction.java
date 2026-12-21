@@ -3,12 +3,14 @@ package it.gov.pagopa.payment.service.payment.barcode;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.Reward;
+import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository.Allocation;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
+import it.gov.pagopa.payment.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,23 +26,27 @@ import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 
 @Service
 @RequiredArgsConstructor
-public class StandardBarcodeVoidTransaction {
+public class BarcodeVoidTransaction {
 
     private final BarcodeAuthorizationTransaction payments;
     private final BarcodeSpendAllocationRepository allocations;
     private final BeneficiaryBudgetRepository budgets;
+    private final BarCodeCreationServiceImpl barCodeCreationService;
+    private final TransactionRepository transactionRepository;
 
-    public static boolean isStandardBarcode(Transaction payment) {
-        return TRX_CHANNEL_BARCODE.equals(payment.getChannel()) && Boolean.FALSE.equals(payment.getExtendedAuthorization());
+    public static boolean isBarcode(Transaction payment) {
+        return TRX_CHANNEL_BARCODE.equals(payment.getChannel());
     }
 
     @Transactional(transactionManager = "transactionManager", isolation = Isolation.READ_COMMITTED)
     public Transaction voidPayment(String id, String trxCode, Consumer<Transaction> validateContext) {
         Transaction payment = payments.lockPayment(id, trxCode);
         validateContext.accept(payment);
-        if (!isStandardBarcode(payment)) {
+        if (!isBarcode(payment)) {
             throw notDeletable(id);
         }
+        boolean wasAuthorized = payment.getStatus() == SyncTrxStatus.AUTHORIZED;
+        boolean isReset = Boolean.TRUE.equals(payment.getExtendedAuthorization());
         switch (payment.getStatus()) {
             case CREATED, IDENTIFIED -> { }
             case INVOICED -> { return payment; }
@@ -48,7 +54,7 @@ public class StandardBarcodeVoidTransaction {
                 var allocation = allocations.findByTransactionId(id);
                 if (allocation.isEmpty()) {
                     throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING",
-                            "Cannot determine the budget authority for this authorized standard barcode");
+                            "Cannot determine the budget authority for this authorized barcode");
                 }
                 release(payment, allocation.orElseThrow());
             }
@@ -56,6 +62,14 @@ public class StandardBarcodeVoidTransaction {
         }
         payment.setStatus(SyncTrxStatus.CANCELLED);
         payment.incrementTransactionRevision();
+        if (wasAuthorized && isReset) {
+            Transaction newTransaction = barCodeCreationService.createExtendedTransactionPostDelete(
+                    new TransactionBarCodeCreationRequest(payment.getInitiativeId(), payment.getVoucherAmountCents()),
+                    payment.getChannel(), payment.getUserId(), payment.getTrxEndDate());
+            newTransaction.setTrxCode(payment.getTrxCode());
+            newTransaction.setTrxDate(payment.getTrxDate());
+            transactionRepository.save(newTransaction);
+        }
         return payment;
     }
 

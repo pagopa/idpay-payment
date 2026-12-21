@@ -10,6 +10,7 @@ import it.gov.pagopa.payment.connector.rest.reward.RewardCalculatorConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
+import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
@@ -41,6 +42,8 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -96,12 +99,15 @@ class BarcodeAuthorizationPostgresTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BeneficiaryBudgetRepository budgets;
     @Autowired private BarcodeAuthorizationTransaction authorization;
-    @Autowired private StandardBarcodeVoidTransaction barcodeVoid;
+    @Autowired private BarcodeVoidTransaction barcodeVoid;
+    @Autowired private BarCodeCreationServiceImpl barCodeCreationService;
+    @Autowired private TransactionRepository transactionRepositoryForVoid;
     @Autowired private EntityManager entityManager;
     @Autowired private PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void populateBudget() {
+        reset(barCodeCreationService, transactionRepositoryForVoid);
         jdbc.update("DELETE FROM " + SCHEMA + "transaction_outbox");
         jdbc.update("DELETE FROM " + SCHEMA + "transaction");
         jdbc.update("DELETE FROM " + SCHEMA + "beneficiary_budget");
@@ -341,6 +347,39 @@ class BarcodeAuthorizationPostgresTest {
     }
 
     @Test
+    void extendedBarcodeVoidReversesPaymentBudgetAndReissuesTheSameBarcode() {
+        var created = insertPayment("extended-void", 80, 4);
+        jdbc.update("UPDATE " + SCHEMA + "transaction SET \"extendedAuthorization\" = TRUE WHERE id = ?", created.id());
+        var payment = new ExpectedTransaction(created.id(), created.initiativeId(), created.trxCode(), created.userId(),
+                created.channel(), true, created.voucherCap());
+        var original = entityManager.find(Transaction.class, payment.id());
+        var originalTrxDate = original.getTrxDate();
+        var originalEndDate = original.getTrxEndDate();
+        var replacement = Transaction.builder().id("extended-void-reset").extendedAuthorization(true).build();
+        when(barCodeCreationService.createExtendedTransactionPostDelete(
+                any(TransactionBarCodeCreationRequest.class), eq("BARCODE"), eq("user"), eq(originalEndDate)))
+                .thenReturn(replacement);
+        var calculator = mock(RewardCalculatorConnector.class);
+
+        authorization.authorize(payment, perBarcode());
+        cancel(cancelEndpoint(payment, calculator), payment);
+
+        var request = org.mockito.ArgumentCaptor.forClass(TransactionBarCodeCreationRequest.class);
+        verify(barCodeCreationService).createExtendedTransactionPostDelete(
+                request.capture(), eq("BARCODE"), eq("user"), eq(originalEndDate));
+        assertEquals("initiative", request.getValue().getInitiativeId());
+        assertEquals(80L, request.getValue().getVoucherAmountCents());
+        assertEquals(payment.trxCode(), replacement.getTrxCode());
+        assertEquals(originalTrxDate, replacement.getTrxDate());
+        verify(transactionRepositoryForVoid).save(replacement);
+        verifyNoInteractions(calculator);
+        assertEquals("CANCELLED", jdbc.queryForObject(
+                "SELECT status FROM " + SCHEMA + "transaction WHERE id = ?", String.class, payment.id()));
+        assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 2, 0), budget());
+        assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CANCELLED", "TRANSACTION_CREATED"), eventTypes(payment.id()));
+    }
+
+    @Test
     void releasingAZeroRewardAuthorizationStillDecrementsTheCountOnce() {
         var reversed = transaction().execute(status -> {
             var locked = budgets.findByKeyForUpdate(KEY).orElseThrow();
@@ -399,9 +438,17 @@ class BarcodeAuthorizationPostgresTest {
         assertEquals(1, allocations(payment.id()));
     }
 
-    @Test
-    void unmarkedAuthorizedStandardBarcodeFailsClosedWithoutCalculatorFallback() {
-        var payment = insertPayment("unmarked", 80, 0);
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unmarkedAuthorizedBarcodeFailsClosedWithoutCalculatorFallback(boolean extended) {
+        var created = insertPayment("unmarked", 80, 0);
+        if (extended) {
+            jdbc.update("UPDATE " + SCHEMA + "transaction SET \"extendedAuthorization\" = TRUE WHERE id = ?", created.id());
+        }
+        ExpectedTransaction payment = extended
+                ? new ExpectedTransaction(created.id(), created.initiativeId(), created.trxCode(), created.userId(),
+                        created.channel(), true, created.voucherCap())
+                : created;
         authorization.authorize(payment, perBarcode());
         jdbc.update("DELETE FROM " + SCHEMA + "barcode_spend_allocation WHERE transaction_id = ?", payment.id());
 
@@ -551,8 +598,18 @@ class BarcodeAuthorizationPostgresTest {
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
     @Import({BeneficiaryBudgetRepositoryImpl.class, BarcodeSpendAllocationRepository.class,
-            BarcodeAuthorizationTransaction.class, StandardBarcodeVoidTransaction.class})
+            BarcodeAuthorizationTransaction.class, BarcodeVoidTransaction.class})
     static class Config {
+        @Bean
+        BarCodeCreationServiceImpl barCodeCreationService() {
+            return mock(BarCodeCreationServiceImpl.class);
+        }
+
+        @Bean
+        TransactionRepository transactionRepositoryForVoid() {
+            return mock(TransactionRepository.class);
+        }
+
         @Bean
         DataSource dataSource() {
             var ds = new PGSimpleDataSource();

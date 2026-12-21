@@ -1,0 +1,111 @@
+package it.gov.pagopa.payment.service.payment.barcode;
+
+import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
+import it.gov.pagopa.payment.dto.Reward;
+import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
+import it.gov.pagopa.payment.entity.Transaction;
+import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.model.BeneficiaryBudget;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
+import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
+import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
+import it.gov.pagopa.payment.repository.TransactionRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.OffsetDateTime;
+import java.util.Map;
+import java.util.Optional;
+
+import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class BarcodeVoidTransactionTest {
+
+    private static final String PAYMENT_ID = "payment";
+    private static final String TRX_CODE = "barcode-code";
+    private static final BeneficiaryBudgetKey KEY = new BeneficiaryBudgetKey("initiative", NF, "family");
+
+    @Mock private BarcodeAuthorizationTransaction payments;
+    @Mock private BarcodeSpendAllocationRepository allocations;
+    @Mock private BeneficiaryBudgetRepository budgets;
+    @Mock private BarCodeCreationServiceImpl barCodeCreationService;
+    @Mock private TransactionRepository transactionRepository;
+    @InjectMocks private BarcodeVoidTransaction barcodeVoid;
+
+    @Test
+    void extendedBarcodeVoidReversesAllocationAndReissuesTheSameBarcode() {
+        var payment = extendedAuthorizedPayment();
+        var trxDate = payment.getTrxDate();
+        var trxEndDate = payment.getTrxEndDate();
+        var lockedBudget = new BeneficiaryBudget(KEY, 100, 80, 1, 1, 200);
+        var releasedBudget = new BeneficiaryBudget(KEY, 100, 0, 0, 2, 0);
+        var allocation = new BarcodeSpendAllocationRepository.Allocation(KEY, 80, 200);
+        var replacement = Transaction.builder().id("replacement").extendedAuthorization(true).build();
+        when(payments.lockPayment(PAYMENT_ID, TRX_CODE)).thenReturn(payment);
+        when(allocations.findByTransactionId(PAYMENT_ID)).thenReturn(Optional.of(allocation));
+        when(budgets.findByKeyForUpdate(KEY)).thenReturn(Optional.of(lockedBudget));
+        when(budgets.releaseAllocation(lockedBudget, 80, 200)).thenReturn(releasedBudget);
+        when(barCodeCreationService.createExtendedTransactionPostDelete(
+                any(TransactionBarCodeCreationRequest.class), eq("BARCODE"), eq("user"), eq(trxEndDate)))
+                .thenReturn(replacement);
+
+        var result = barcodeVoid.voidPayment(PAYMENT_ID, TRX_CODE, ignored -> { });
+
+        assertSame(payment, result);
+        assertEquals(SyncTrxStatus.CANCELLED, payment.getStatus());
+        assertEquals(3L, payment.getTransactionRevision());
+        assertEquals(-80L, payment.getRewardCents());
+        assertEquals(2L, payment.getCounterVersion());
+        assertEquals(TRX_CODE, replacement.getTrxCode());
+        assertEquals(trxDate, replacement.getTrxDate());
+        var request = ArgumentCaptor.forClass(TransactionBarCodeCreationRequest.class);
+        verify(barCodeCreationService).createExtendedTransactionPostDelete(
+                request.capture(), eq("BARCODE"), eq("user"), eq(trxEndDate));
+        assertEquals("initiative", request.getValue().getInitiativeId());
+        assertEquals(80L, request.getValue().getVoucherAmountCents());
+        verify(transactionRepository).save(replacement);
+    }
+
+    @Test
+    void authorizedBarcodeWithoutAllocationFailsClosedWithoutReissue() {
+        var payment = extendedAuthorizedPayment();
+        when(payments.lockPayment(PAYMENT_ID, TRX_CODE)).thenReturn(payment);
+        when(allocations.findByTransactionId(PAYMENT_ID)).thenReturn(Optional.empty());
+
+        var error = assertThrows(ClientExceptionWithBody.class,
+                () -> barcodeVoid.voidPayment(PAYMENT_ID, TRX_CODE, ignored -> { }));
+
+        assertEquals("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", error.getCode());
+        verifyNoInteractions(budgets, barCodeCreationService, transactionRepository);
+    }
+
+    private Transaction extendedAuthorizedPayment() {
+        return Transaction.builder()
+                .id(PAYMENT_ID)
+                .trxCode(TRX_CODE)
+                .status(SyncTrxStatus.AUTHORIZED)
+                .transactionRevision(2L)
+                .trxDate(OffsetDateTime.parse("2025-01-01T10:00:00+01:00"))
+                .trxEndDate(OffsetDateTime.parse("2025-01-08T10:00:00+01:00"))
+                .userId("user")
+                .voucherAmountCents(80L)
+                .channel("BARCODE")
+                .initiativeId("initiative")
+                .extendedAuthorization(true)
+                .rewards(Map.of("initiative", new Reward("initiative", "organization", 80L)))
+                .build();
+    }
+}
