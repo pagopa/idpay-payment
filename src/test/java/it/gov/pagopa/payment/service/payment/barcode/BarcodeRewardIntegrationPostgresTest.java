@@ -157,7 +157,7 @@ class BarcodeRewardIntegrationPostgresTest {
 
     @ParameterizedTest
     @EnumSource(PolicyCase.class)
-    void walletContractToPreCaptureVoid(PolicyCase scenario) throws Exception {
+    void issuanceAndPreviewDoNotSpendTheBeneficiaryBudget(PolicyCase scenario) throws Exception {
         publish(scenario);
         initializeBudget(scenario).andExpect(status().isNoContent());
         assertBudget(scenario, 0, 0, 0, 0);
@@ -174,6 +174,15 @@ class BarcodeRewardIntegrationPostgresTest {
         assertBudget(scenario, 0, 0, 0, 0);
         assertTrue(allocation(barcode).isEmpty());
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(barcode));
+    }
+
+    @ParameterizedTest
+    @EnumSource(PolicyCase.class)
+    void authorizationReservesBudgetAndInitializationIsIdempotent(PolicyCase scenario) throws Exception {
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        var preview = owned.auth.previewPayment(scenario.id(), barcode.getTrxCode(), scenario.product(), 200L);
 
         var result = authorize(owned, scenario, barcode);
         assertEquals(SyncTrxStatus.AUTHORIZED, result.getStatus());
@@ -185,30 +194,52 @@ class BarcodeRewardIntegrationPostgresTest {
         initializeBudget(scenario).andExpect(status().isNoContent());
         assertBudget(scenario, scenario.reward, 1, 1, 200);
         assertPayload(scenario, barcode, "AUTHORIZED", 1, 1, scenario.reward, scenario.reward, 1, 200, false);
+    }
 
-        if (scenario == PolicyCase.COUNT_LIMIT) {
-            var second = issue(owned, scenario);
-            assertEquals(INITIAL_AMOUNT_CENTS - scenario.reward, second.getVoucherAmountCents());
-            assertThrows(TransactionRejectedException.class, () -> authorize(owned, scenario, second));
-            assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_REJECTED"), eventTypes(second));
-            assertEquals("TRX_RULE_TRXCOUNT_FAIL", jdbc.queryForObject("SELECT payload->'rejectionReasons'->>0 FROM "
-                    + SCHEMA + "transaction_outbox WHERE transaction_id = ? AND event_type = 'TRANSACTION_REJECTED'",
-                    String.class, second.getId()));
-            assertTrue(allocation(second).isEmpty());
-            assertBudget(scenario, scenario.reward, 1, 1, 200);
-        }
+    @ParameterizedTest
+    @EnumSource(PolicyCase.class)
+    void cancellationReversesAnAuthorizedBarcode(PolicyCase scenario) throws Exception {
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        preview(scenario, barcode);
+        authorize(owned, scenario, barcode);
+        owned.cancel.cancelTransaction(scenario.id(), barcode.getId(), MERCHANT, ACQUIRER, POS);
+        assertEquals(SyncTrxStatus.CANCELLED, payments.findById(barcode.getId()).orElseThrow().getStatus());
+        assertBudget(scenario, 0, 0, 2, 0);
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_AUTHORIZED", "TRANSACTION_CANCELLED"), eventTypes(barcode));
+        assertPayload(scenario, barcode, "CANCELLED", 2, 2, -scenario.reward, 0, 0, 0, true);
+        verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    @Test
+    void countLimitRejectionCanRecoverAfterCancellation() throws Exception {
+        var scenario = PolicyCase.COUNT_LIMIT;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        preview(scenario, barcode);
+        authorize(owned, scenario, barcode);
+
+        var second = issue(owned, scenario);
+        assertEquals(INITIAL_AMOUNT_CENTS - scenario.reward, second.getVoucherAmountCents());
+        assertThrows(TransactionRejectedException.class, () -> authorize(owned, scenario, second));
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_REJECTED"), eventTypes(second));
+        assertEquals("TRX_RULE_TRXCOUNT_FAIL", jdbc.queryForObject("SELECT payload->'rejectionReasons'->>0 FROM "
+                + SCHEMA + "transaction_outbox WHERE transaction_id = ? AND event_type = 'TRANSACTION_REJECTED'",
+                String.class, second.getId()));
+        assertTrue(allocation(second).isEmpty());
+        assertBudget(scenario, scenario.reward, 1, 1, 200);
 
         owned.cancel.cancelTransaction(scenario.id(), barcode.getId(), MERCHANT, ACQUIRER, POS);
         assertEquals(SyncTrxStatus.CANCELLED, payments.findById(barcode.getId()).orElseThrow().getStatus());
         assertBudget(scenario, 0, 0, 2, 0);
         assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_AUTHORIZED", "TRANSACTION_CANCELLED"), eventTypes(barcode));
         assertPayload(scenario, barcode, "CANCELLED", 2, 2, -scenario.reward, 0, 0, 0, true);
-        if (scenario == PolicyCase.COUNT_LIMIT) {
-            var next = issue(owned, scenario);
-            assertEquals(INITIAL_AMOUNT_CENTS, next.getVoucherAmountCents());
-            assertEquals(SyncTrxStatus.AUTHORIZED, authorize(owned, scenario, next).getStatus());
-            assertBudget(scenario, scenario.reward, 1, 3, 200);
-        }
+        var next = issue(owned, scenario);
+        assertEquals(INITIAL_AMOUNT_CENTS, next.getVoucherAmountCents());
+        assertEquals(SyncTrxStatus.AUTHORIZED, authorize(owned, scenario, next).getStatus());
+        assertBudget(scenario, scenario.reward, 1, 3, 200);
         verifyNoInteractions(calculator, scheduler, notifier);
     }
 
