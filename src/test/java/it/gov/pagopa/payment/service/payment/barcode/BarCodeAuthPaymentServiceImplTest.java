@@ -14,11 +14,14 @@ import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
+import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.ExpectedTransaction;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeAuthorizationTransaction.Preparation;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Evaluation;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Outcome;
@@ -32,6 +35,7 @@ import it.gov.pagopa.payment.utils.AuditUtilities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -65,6 +69,7 @@ class BarCodeAuthPaymentServiceImplTest {
     @Mock private CommonAuthServiceImpl commonAuthServiceMock;
     @Mock private DecryptRestConnector decryptRestConnector;
     @Mock private BarcodeBudgetService barcodeBudgetService;
+    @Mock private BarcodeAuthorizationTransaction barcodeAuthorization;
 
     private BarCodeAuthPaymentServiceImpl barCodeAuthPaymentService;
 
@@ -81,13 +86,15 @@ class BarCodeAuthPaymentServiceImplTest {
                 decryptRestConnector,
                 validationResolver,
                 barcodeBudgetService,
+                barcodeAuthorization,
                 auditUtilitiesMock);
     }
 
     @Test
     void barCodeAuthPayment_ok() {
-        Transaction transaction = TransactionFaker.mockInstance(1, SyncTrxStatus.AUTHORIZATION_REQUESTED);
+        Transaction transaction = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         transaction.setUserId(USER_ID);
+        transaction.setChannel("BARCODE");
         String initiativeId = transaction.getInitiativeId();
         Map<String, String> additionalProperties = Map.of("customField", "customValue", "productType", "DIGITAL");
         AuthBarCodePaymentDTO authBarCodePaymentDTO = AuthBarCodePaymentDTO.builder()
@@ -112,17 +119,50 @@ class BarCodeAuthPaymentServiceImplTest {
                 .build();
         WalletDTO walletDTO = new WalletDTO();
         walletDTO.setFamilyId("FAMILY");
+        var policy = new BarcodeRewardPolicy(
+                new BarcodeRewardPolicy.SnapshotId(initiativeId, Instant.EPOCH),
+                BeneficiaryBudgetKey.BeneficiaryType.NF, LocalDate.MIN, LocalDate.MAX,
+                BigDecimal.valueOf(100), null, null, "ORG");
+        var budgetKey = new BeneficiaryBudgetKey(
+                initiativeId, BeneficiaryBudgetKey.BeneficiaryType.NF, "FAMILY");
 
         when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(TRX_CODE1, initiativeId)).thenReturn(transaction);
+        when(barcodeBudgetService.appliesTo("BARCODE")).thenReturn(true);
+        when(barcodeBudgetService.requirePolicy(initiativeId)).thenReturn(policy);
+        when(barcodeBudgetService.resolveBudgetKey(policy, USER_ID, "FAMILY")).thenReturn(budgetKey);
         when(merchantConnector.getPointOfSale(MERCHANT_ID, POINTOFSALE_ID, initiativeId)).thenReturn(pointOfSaleDTO);
         when(commonAuthServiceMock.checkWalletStatusAndReturn(transaction.getInitiativeId(), USER_ID)).thenReturn(walletDTO);
-        when(commonAuthServiceMock.invokeRuleEngine(transaction)).thenReturn(authPaymentDTO);
+        when(barcodeAuthorization.authorize(
+                any(ExpectedTransaction.class), any(Preparation.class))).thenReturn(authPaymentDTO);
 
         AuthPaymentDTO result = barCodeAuthPaymentService.authPayment(initiativeId, TRX_CODE1, authBarCodePaymentDTO, MERCHANT_ID, POINTOFSALE_ID, ACQUIRER_ID);
 
         assertNotNull(result);
-        assertEquals(additionalProperties, transaction.getAdditionalProperties());
-        verify(commonAuthServiceMock).checkTrxStatusToInvokePreAuth(transaction);
+        ArgumentCaptor<Preparation> preparationCaptor = ArgumentCaptor.forClass(Preparation.class);
+        verify(barcodeAuthorization).authorize(
+                any(ExpectedTransaction.class), preparationCaptor.capture());
+        assertEquals(additionalProperties, preparationCaptor.getValue().additionalProperties());
+        verify(commonAuthServiceMock, never()).invokeRuleEngine(any());
+        verify(commonAuthServiceMock, never()).checkTrxStatusToInvokePreAuth(any());
+    }
+
+    @Test
+    void barCodeAuthPayment_rejectsNonBarcodeChannelWithoutCalculatorFallback() {
+        Transaction transaction = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
+        transaction.setUserId(USER_ID);
+        transaction.setChannel("QR");
+        String initiativeId = transaction.getInitiativeId();
+        AuthBarCodePaymentDTO request = AuthBarCodePaymentDTO.builder().amountCents(AMOUNT_CENTS).build();
+        when(barCodeAuthorizationExpiredServiceMock
+                .findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(TRX_CODE1, initiativeId))
+                .thenReturn(transaction);
+
+        assertThrows(OperationNotAllowedException.class,
+                () -> barCodeAuthPaymentService.authPayment(
+                        initiativeId, TRX_CODE1, request, MERCHANT_ID, POINTOFSALE_ID, ACQUIRER_ID));
+
+        verify(commonAuthServiceMock, never()).invokeRuleEngine(any());
+        verifyNoInteractions(barcodeAuthorization, merchantConnector);
     }
 
     @Test
@@ -136,7 +176,7 @@ class BarCodeAuthPaymentServiceImplTest {
     @Test
     void barCodeAuthPayment_trxNotFound() {
         when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(eq(TRX_CODE1), anyString()))
-                .thenThrow(new TransactionNotFoundOrExpiredException("Cannot find transaction"));
+                .thenReturn(null);
         AuthBarCodePaymentDTO dto = AuthBarCodePaymentDTO.builder().amountCents(1L).build();
 
         assertThrows(TransactionNotFoundOrExpiredException.class,
@@ -203,16 +243,23 @@ class BarCodeAuthPaymentServiceImplTest {
         when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
                 anyString(), eq(initiativeId))).thenReturn(trx);
 
-        doThrow(new OperationNotAllowedException(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
-                "Cannot operate on transaction with transactionId [%s] in status %s".formatted(trx.getId(), trx.getStatus())))
-                .when(commonAuthServiceMock).checkNotAllowPreviewOperation(trx);
-
         OperationNotAllowedException ex = assertThrows(OperationNotAllowedException.class,
                 () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 90000L));
 
         assertEquals(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED, ex.getCode());
         verifyNoInteractions(barcodeBudgetService);
         verify(commonAuthServiceMock, never()).previewPayment(any(), any());
+    }
+
+    @Test
+    void previewPayment_alreadyAuthorizedDoesNotQuoteAgain() {
+        var trx = TransactionFaker.mockInstance(1, SyncTrxStatus.AUTHORIZED);
+        when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
+                anyString(), eq(trx.getInitiativeId()))).thenReturn(trx);
+
+        assertThrows(TransactionAlreadyAuthorizedException.class,
+                () -> barCodeAuthPaymentService.previewPayment(trx.getInitiativeId(), "trxCode", Map.of(), 90000L));
+        verifyNoInteractions(barcodeBudgetService);
     }
 
     @Test
@@ -228,7 +275,7 @@ class BarCodeAuthPaymentServiceImplTest {
         try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
             evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
                     any(BarcodeRewardPolicy.class), anyLong(), any(), any(Budget.class), any(Voucher.class)))
-                    .thenReturn(new Evaluation(Outcome.REWARDED, -1L, 0L, 0));
+                    .thenReturn(new Evaluation(Outcome.REWARDED, -1L, 0L));
 
             TransactionInvalidException ex = assertThrows(TransactionInvalidException.class,
                     () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 1_000L));
@@ -251,7 +298,7 @@ class BarCodeAuthPaymentServiceImplTest {
         try (MockedStatic<BarcodeRewardEvaluator> evaluator = mockStatic(BarcodeRewardEvaluator.class)) {
             evaluator.when(() -> BarcodeRewardEvaluator.evaluate(
                     any(BarcodeRewardPolicy.class), anyLong(), any(), any(Budget.class), any(Voucher.class)))
-                    .thenReturn(new Evaluation(Outcome.REWARDED, 50_000L, 0L, 0));
+                    .thenReturn(new Evaluation(Outcome.REWARDED, 50_000L, 0L));
 
             TransactionInvalidException ex = assertThrows(TransactionInvalidException.class,
                     () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 1_000L));

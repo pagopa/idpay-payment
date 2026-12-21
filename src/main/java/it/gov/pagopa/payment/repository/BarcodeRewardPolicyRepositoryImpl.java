@@ -1,7 +1,6 @@
 package it.gov.pagopa.payment.repository;
 
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
-import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.model.InitiativeConfig;
@@ -105,7 +104,8 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
         Document productCaps = optional(config, "productTypeBudgetCents", Document.class);
         return new BarcodeRewardPolicy(new SnapshotId(initiativeId, updateDate.toInstant()), beneficiaryType,
                 initiativeConfig.getStartDate(), initiativeConfig.getEndDate(), value,
-                productCaps == null ? null : decodeProductCaps(productCaps), countRange(config));
+                productCaps == null ? null : decodeProductCaps(productCaps), maxAuthorizations(config),
+                optional(config, "organizationId", String.class));
     }
 
     private static Map<String, Long> decodeProductCaps(Document productCaps) {
@@ -114,7 +114,7 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
         return caps;
     }
 
-    private static CountRange countRange(Document config) {
+    private static Long maxAuthorizations(Document config) {
         Document trxRule = optional(config, TRX_RULE, Document.class);
         if (trxRule == null) {
             return null;
@@ -131,8 +131,14 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
             return null;
         }
         requireOnly(count, Set.of("from", "fromIncluded", "to", "toIncluded"), TRX_COUNT);
-        return new CountRange(optional(count, "from", Long.class), required(count, "fromIncluded", Boolean.class),
-                optional(count, "to", Long.class), required(count, "toIncluded", Boolean.class));
+        optional(count, "from", Long.class);
+        required(count, "fromIncluded", Boolean.class);
+        long to = required(count, "to", Long.class);
+        boolean toIncluded = required(count, "toIncluded", Boolean.class);
+        if (to < (toIncluded ? 0 : 1)) {
+            throw new IllegalArgumentException("Barcode trxCount must define a nonnegative maximum");
+        }
+        return toIncluded ? to : to - 1;
     }
 
     private static void requireOnly(Document document, Set<String> fields, String name) {

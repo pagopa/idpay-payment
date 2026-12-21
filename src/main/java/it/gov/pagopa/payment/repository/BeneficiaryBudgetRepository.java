@@ -14,6 +14,10 @@ public interface BeneficiaryBudgetRepository {
     /** Locks an existing budget until the caller's write transaction ends. */
     Optional<BeneficiaryBudget> findByKeyForUpdate(BeneficiaryBudgetKey key);
 
+    /** Adds a successful authorization's reward spend and transaction amount, incrementing its count once. */
+    BeneficiaryBudget applyAuthorization(BeneficiaryBudget locked, long spendCents,
+                                         long transactionAmountCents);
+
     /**
      * Inserts a new budget or accepts the same initial amount without modifying the existing budget.
      * Runs in a READ COMMITTED write transaction; any existing caller transaction must use
