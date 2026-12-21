@@ -10,7 +10,6 @@ import it.gov.pagopa.payment.connector.rest.reward.RewardCalculatorConnector;
 import it.gov.pagopa.payment.connector.rest.wallet.dto.WalletDTO;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.barcode.AuthBarCodePaymentDTO;
-import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
@@ -355,28 +354,47 @@ class BarcodeAuthorizationPostgresTest {
         var original = entityManager.find(Transaction.class, payment.id());
         var originalTrxDate = original.getTrxDate();
         var originalEndDate = original.getTrxEndDate();
-        var replacement = Transaction.builder().id("extended-cancellation-reset").extendedAuthorization(true).build();
-        when(barCodeCreationService.createExtendedTransactionPostDelete(
-                any(TransactionBarCodeCreationRequest.class), eq("BARCODE"), eq("user"), eq(originalEndDate)))
-                .thenReturn(replacement);
+        var replacement = Transaction.builder().id("extended-cancellation-reset").extendedAuthorization(true)
+                .trxEndDate(originalEndDate).build();
+        when(barCodeCreationService.recreateExtendedTransactionPostDelete(any(Transaction.class))).thenReturn(replacement);
         var calculator = mock(RewardCalculatorConnector.class);
 
         authorization.authorize(payment, perBarcode());
         cancel(cancelEndpoint(payment, calculator), payment);
 
-        var request = org.mockito.ArgumentCaptor.forClass(TransactionBarCodeCreationRequest.class);
-        verify(barCodeCreationService).createExtendedTransactionPostDelete(
-                request.capture(), eq("BARCODE"), eq("user"), eq(originalEndDate));
-        assertEquals("initiative", request.getValue().getInitiativeId());
-        assertEquals(80L, request.getValue().getVoucherAmountCents());
+        var originalTransaction = org.mockito.ArgumentCaptor.forClass(Transaction.class);
+        verify(barCodeCreationService).recreateExtendedTransactionPostDelete(originalTransaction.capture());
+        assertEquals(payment.id(), originalTransaction.getValue().getId());
+        assertEquals(originalEndDate, originalTransaction.getValue().getTrxEndDate());
         assertEquals(payment.trxCode(), replacement.getTrxCode());
         assertEquals(originalTrxDate, replacement.getTrxDate());
+        assertEquals(originalEndDate, replacement.getTrxEndDate());
         verify(transactionRepositoryForCancellation).save(replacement);
         verifyNoInteractions(calculator);
         assertEquals("CANCELLED", jdbc.queryForObject(
                 "SELECT status FROM " + SCHEMA + "transaction WHERE id = ?", String.class, payment.id()));
         assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 2, 0), budget());
         assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CANCELLED", "TRANSACTION_CREATED"), eventTypes(payment.id()));
+    }
+
+    @Test
+    void expiredExtendedBarcodeCancellationStillReversesTheBudgetWithoutReissue() {
+        var created = insertPayment("expired-extended-cancellation", 80, 4);
+        jdbc.update("UPDATE " + SCHEMA + "transaction SET \"extendedAuthorization\" = TRUE WHERE id = ?", created.id());
+        var payment = new ExpectedTransaction(created.id(), created.initiativeId(), created.trxCode(), created.userId(),
+                created.channel(), true, created.voucherCap());
+        authorization.authorize(payment, perBarcode());
+        jdbc.update("UPDATE " + SCHEMA + "transaction SET \"trxEndDate\" = now() - interval '1 second' WHERE id = ?",
+                payment.id());
+
+        var calculator = mock(RewardCalculatorConnector.class);
+        cancel(cancelEndpoint(payment, calculator), payment);
+
+        assertEquals("CANCELLED", jdbc.queryForObject(
+                "SELECT status FROM " + SCHEMA + "transaction WHERE id = ?", String.class, payment.id()));
+        assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 2, 0), budget());
+        assertEquals(1, allocations(payment.id()));
+        verifyNoInteractions(calculator, barCodeCreationService, transactionRepositoryForCancellation);
     }
 
     @Test

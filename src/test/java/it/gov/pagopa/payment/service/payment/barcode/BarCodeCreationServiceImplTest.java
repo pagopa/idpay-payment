@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -38,6 +39,8 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -136,6 +139,45 @@ class BarCodeCreationServiceImplTest {
 
         Assertions.assertNotNull(result);
         Assertions.assertEquals(trxCreated, result);
+    }
+
+    @Test
+    void recreateExtendedTransactionPostDeleteUsesPersistedDataWithoutInitiativeLookup() {
+        var trxEndDate = OffsetDateTime.now(ZoneId.of("Europe/Rome")).plusDays(1);
+        var original = Transaction.builder()
+                .initiativeId("INITIATIVEID")
+                .initiativeName("PERSISTED_INITIATIVE_NAME")
+                .voucherAmountCents(700L)
+                .channel(RewardConstants.TRX_CHANNEL_BARCODE)
+                .userId("USERID")
+                .trxEndDate(trxEndDate)
+                .build();
+        var replacement = Transaction.builder().build();
+        when(transactionMapper.transactionBarCodeCreationRequestToTransaction(
+                any(TransactionBarCodeCreationRequest.class),
+                eq(RewardConstants.TRX_CHANNEL_BARCODE),
+                eq("USERID"),
+                eq("PERSISTED_INITIATIVE_NAME"),
+                anyMap(),
+                eq(true),
+                eq(trxEndDate)))
+                .thenReturn(replacement);
+
+        var result = barCodeCreationService.recreateExtendedTransactionPostDelete(original);
+
+        Assertions.assertSame(replacement, result);
+        var request = ArgumentCaptor.forClass(TransactionBarCodeCreationRequest.class);
+        verify(transactionMapper).transactionBarCodeCreationRequestToTransaction(
+                request.capture(),
+                eq(RewardConstants.TRX_CHANNEL_BARCODE),
+                eq("USERID"),
+                eq("PERSISTED_INITIATIVE_NAME"),
+                anyMap(),
+                eq(true),
+                eq(trxEndDate));
+        Assertions.assertEquals("INITIATIVEID", request.getValue().getInitiativeId());
+        Assertions.assertEquals(700L, request.getValue().getVoucherAmountCents());
+        verifyNoInteractions(rewardRuleRepository);
     }
 
     @Test

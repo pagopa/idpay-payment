@@ -3,7 +3,6 @@ package it.gov.pagopa.payment.service.payment.barcode;
 import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.Reward;
-import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
@@ -18,6 +17,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -27,6 +27,8 @@ import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 @Service
 @RequiredArgsConstructor
 public class BarcodeCancellationTransaction {
+
+    private static final ZoneId ROME = ZoneId.of("Europe/Rome");
 
     private final BarcodeAuthorizationTransaction payments;
     private final BarcodeSpendAllocationRepository allocations;
@@ -57,13 +59,13 @@ public class BarcodeCancellationTransaction {
             }
             case null, default -> throw notCancellable(id);
         }
+        boolean shouldRecreateExtendedBarcode = isExtendedAuthorization
+                && BarcodeAuthorizationTransaction.isWithinExpiry(payment, OffsetDateTime.now(ROME));
         payment.setStatus(SyncTrxStatus.CANCELLED);
         payment.incrementTransactionRevision();
-        // Recreate extended barcodes with the same code and validity period so they remain reusable after cancellation.
-        if (isExtendedAuthorization) {
-            Transaction newTransaction = barCodeCreationService.createExtendedTransactionPostDelete(
-                    new TransactionBarCodeCreationRequest(payment.getInitiativeId(), payment.getVoucherAmountCents()),
-                    payment.getChannel(), payment.getUserId(), payment.getTrxEndDate());
+        // Expired barcodes cannot be reused, but their authorized payments must still be cancellable.
+        if (shouldRecreateExtendedBarcode) {
+            Transaction newTransaction = barCodeCreationService.recreateExtendedTransactionPostDelete(payment);
             newTransaction.setTrxCode(payment.getTrxCode());
             newTransaction.setTrxDate(payment.getTrxDate());
             transactionRepository.save(newTransaction);
@@ -82,7 +84,7 @@ public class BarcodeCancellationTransaction {
         payment.setRewards(Map.of(payment.getInitiativeId(), refund));
         payment.setRewardCents(reversal);
         payment.setCounterVersion(committed.budgetVersion());
-        payment.setElaborationDateTime(LocalDateTime.now(ZoneId.of("Europe/Rome")));
+        payment.setElaborationDateTime(LocalDateTime.now(ROME));
     }
 
     public static OperationNotAllowedException notCancellable(String id) {

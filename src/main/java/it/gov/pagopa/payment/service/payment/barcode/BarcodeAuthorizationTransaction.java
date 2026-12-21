@@ -131,10 +131,13 @@ class BarcodeAuthorizationTransaction {
     }
 
     private static void checkExpiry(Transaction payment, OffsetDateTime now) {
-        if (payment.getStatus() == SyncTrxStatus.CANCELLED || payment.getTrxEndDate() == null
-                || payment.getTrxEndDate().isBefore(now)) {
+        if (payment.getStatus() == SyncTrxStatus.CANCELLED || !isWithinExpiry(payment, now)) {
             throw notFound(payment.getTrxCode());
         }
+    }
+
+    static boolean isWithinExpiry(Transaction payment, OffsetDateTime now) {
+        return payment.getTrxEndDate() != null && !payment.getTrxEndDate().isBefore(now);
     }
 
     private static TransactionNotFoundOrExpiredException notFound(String code) {
