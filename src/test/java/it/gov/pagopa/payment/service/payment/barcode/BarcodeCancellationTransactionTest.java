@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -24,14 +23,10 @@ import java.time.ZoneId;
 import java.util.Map;
 import java.util.Optional;
 
-import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.TRX_DELETE_NOT_ALLOWED;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class BarcodeCancellationTransactionTest {
