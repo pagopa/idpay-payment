@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class BeneficiaryBudgetRepositoryImplValidationTest {
@@ -19,7 +20,7 @@ class BeneficiaryBudgetRepositoryImplValidationTest {
     @ParameterizedTest
     @CsvSource({"-1, 200", "50, -1"})
     void releaseAllocationRejectsNegativeDeltas(long spendCents, long transactionAmountCents) {
-        JdbcClient jdbcClient = Mockito.mock(JdbcClient.class);
+        JdbcClient jdbcClient = mock(JdbcClient.class);
         var repository = new BeneficiaryBudgetRepositoryImpl(jdbcClient);
         var budget = new BeneficiaryBudget(KEY, 100, 50, 1, 1, 200);
 
