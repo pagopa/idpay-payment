@@ -130,6 +130,7 @@ class BarcodeRewardIntegrationPostgresTest {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired @Qualifier("transactionRepository") private TransactionRepository payments;
+    @Autowired private BarCodeCreationServiceImpl cancellationBarcodeCreation;
     @Autowired private BeneficiaryBudgetRepository budgets;
     @Autowired private BarcodeSpendAllocationRepository allocations;
     @Autowired private BarcodeAuthorizationTransaction authorization;
@@ -154,6 +155,14 @@ class BarcodeRewardIntegrationPostgresTest {
         jdbc.update("DELETE FROM " + SCHEMA + "transaction_outbox");
         jdbc.update("DELETE FROM " + SCHEMA + "transaction");
         jdbc.update("DELETE FROM " + SCHEMA + "beneficiary_budget");
+        reset(cancellationBarcodeCreation);
+        when(cancellationBarcodeCreation.recreateExtendedTransactionPostDelete(any())).thenAnswer(invocation -> {
+            Transaction original = invocation.getArgument(0);
+            return mapper.transactionBarCodeCreationRequestToTransaction(
+                    new TransactionBarCodeCreationRequest(original.getInitiativeId(), original.getVoucherAmountCents()),
+                    original.getChannel(), original.getUserId(), original.getInitiativeName(), Map.of(), true,
+                    original.getTrxEndDate());
+        });
         var budgetPolicy = new BarcodeBudgetPolicyService(policies);
         var initializer = new BeneficiaryBudgetInitializationServiceImpl(policies, budgets);
         var errorManager = new ErrorManager(null);
@@ -515,8 +524,8 @@ class BarcodeRewardIntegrationPostgresTest {
     private void publish(PolicyCase scenario) {
         var today = LocalDate.now(ZoneId.of("Europe/Rome"));
         var rule = RewardRule.builder().id(scenario.id()).initiativeConfig(InitiativeConfig.builder()
-                .initiativeId(scenario.id()).initiativeName("Fixture").initiativeRewardType(InitiativeRewardType.DISCOUNT)
-                .beneficiaryType(scenario.type)
+                .initiativeId(scenario.id()).initiativeName("Fixture")
+                .initiativeRewardType(InitiativeRewardType.DISCOUNT).beneficiaryType(scenario.type)
                 .startDate(today.minusDays(1)).endDate(today.plusDays(1)).dynamicVoucherEnabled(true).build()).build();
         when(rules.findById(scenario.id())).thenReturn(Optional.of(rule));
         when(rules.findPublishedRule(scenario.id(), PUBLISHED_AT)).thenReturn(Optional.of(rule));
