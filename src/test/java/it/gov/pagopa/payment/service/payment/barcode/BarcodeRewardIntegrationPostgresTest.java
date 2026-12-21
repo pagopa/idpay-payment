@@ -102,6 +102,7 @@ import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.TRX
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.PF;
 import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -517,10 +518,11 @@ class BarcodeRewardIntegrationPostgresTest {
                 }));
                 assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
                     int pid = backend.get(5, TimeUnit.SECONDS);
-                    while (!Boolean.TRUE.equals(jdbc.queryForObject(
-                            "SELECT cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid))) {
-                        Thread.sleep(20);
-                    }
+                    await("extended authorization is blocked by standard authorization")
+                            .pollInterval(Duration.ofMillis(20))
+                            .atMost(Duration.ofSeconds(3))
+                            .until(() -> Boolean.TRUE.equals(jdbc.queryForObject(
+                                    "SELECT cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid)));
                 });
                 return contender;
             });
@@ -583,8 +585,12 @@ class BarcodeRewardIntegrationPostgresTest {
         var extended = issueExtended(owned, scenario, scenario.user(), 0L);
         assertEquals(0L, extended.getVoucherAmountCents());
         initializeBudget(scenario).andExpect(status().isNoContent());
-        assertEquals(AMOUNT_NOT_VALID, assertThrows(TransactionInvalidException.class,
-                () -> owned.auth.previewPayment(scenario.id(), extended.getTrxCode(), Map.of(), 200L)).getCode());
+        String initiativeId = scenario.id();
+        String trxCode = extended.getTrxCode();
+        Map<String, String> additionalProperties = Map.of();
+        var previewError = assertThrows(TransactionInvalidException.class,
+                () -> owned.auth.previewPayment(initiativeId, trxCode, additionalProperties, 200L));
+        assertEquals(AMOUNT_NOT_VALID, previewError.getCode());
         assertEquals(AMOUNT_NOT_VALID, assertThrows(TransactionInvalidException.class,
                 () -> authorize(owned, scenario, extended)).getCode());
         assertBudget(scenario, 0, 0, 0, 0);

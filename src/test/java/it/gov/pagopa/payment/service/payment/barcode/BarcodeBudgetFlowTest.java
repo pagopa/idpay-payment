@@ -270,9 +270,10 @@ class BarcodeBudgetFlowTest {
         transaction.setVoucherAmountCents(null);
         stubPublication(REVISION, null);
         stubBudget(500);
+        var service = preview();
 
         var error = assertThrows(TransactionInvalidException.class,
-                () -> preview().previewPayment(ID, CODE, Map.of(), 1_000L));
+                () -> service.previewPayment(ID, CODE, Map.of(), 1_000L));
 
         assertEquals(AMOUNT_NOT_VALID, error.getCode());
         verify(budgets).findByKey(KEY);
