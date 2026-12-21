@@ -248,7 +248,7 @@ class BarcodeRewardIntegrationPostgresTest {
         when(policies.getPublishedPolicy(scenario.id())).thenThrow(new IllegalStateException("No published rule"));
         initializeBudget(scenario).andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE"));
-        assertPolicyUnavailable(() -> issue(owned, scenario));
+        assertCode("PAYMENT_BARCODE_BUDGET_NOT_INITIALIZED", () -> issue(owned, scenario));
         assertPolicyUnavailable(() -> preview(scenario, barcode));
         assertPolicyUnavailable(() -> authorize(owned, scenario, barcode));
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(barcode));
@@ -283,7 +283,8 @@ class BarcodeRewardIntegrationPostgresTest {
     private void publish(PolicyCase scenario) {
         var today = LocalDate.now(ZoneId.of("Europe/Rome"));
         var rule = RewardRule.builder().id(scenario.id()).initiativeConfig(InitiativeConfig.builder()
-                .initiativeName("Fixture").initiativeRewardType(InitiativeRewardType.DISCOUNT)
+                .initiativeId(scenario.id()).initiativeName("Fixture").initiativeRewardType(InitiativeRewardType.DISCOUNT)
+                .beneficiaryType(scenario.type)
                 .startDate(today.minusDays(1)).endDate(today.plusDays(1)).dynamicVoucherEnabled(true).build()).build();
         when(rules.findById(scenario.id())).thenReturn(Optional.of(rule));
         when(rules.findPublishedRule(scenario.id(), PUBLISHED_AT)).thenReturn(Optional.of(rule));
