@@ -523,7 +523,8 @@ class BarcodeAuthorizationPostgresTest {
                         "id":"second","trxCode":"second","operationType":"00","status":"AUTHORIZED",
                         "userId":"user","initiativeId":"initiative","merchantId":"merchant","pointOfSaleId":"pos",
                         "amountCents":200,"effectiveAmountCents":200,"voucherAmountCents":80,"amountCurrency":"EUR",
-                        "channel":"BARCODE","businessName":"Store","productType":"TV","familyId":"family","rewardCents":20,
+                        "channel":"BARCODE","businessName":"Store","pointOfSaleType":"ONLINE",
+                        "productType":"TV","familyId":"family","rewardCents":20,
                         "counterVersion":2,"extendedAuthorization":false,"additionalProperties":{"productType":"TV","productName":"Screen"},
                         "rejectionReasons":[],"initiativeRejectionReasons":{},
                         "rewards":{"initiative":{"initiativeId":"initiative","organizationId":"org",
@@ -596,7 +597,7 @@ class BarcodeAuthorizationPostgresTest {
     }
 
     private static Preparation preparation(BarcodeRewardPolicy policy) {
-        var pos = PointOfSaleDTO.builder().type(PointOfSaleTypeEnum.values()[0]).businessName("Store").build();
+        var pos = PointOfSaleDTO.builder().type(PointOfSaleTypeEnum.ONLINE).businessName("Store").build();
         return new Preparation(policy, KEY, 200L, null, "merchant", "pos", null, pos, "family", PROPERTIES);
     }
 
