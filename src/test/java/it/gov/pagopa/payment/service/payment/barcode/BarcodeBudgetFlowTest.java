@@ -137,9 +137,8 @@ class BarcodeBudgetFlowTest {
     }
 
     @Test
-    void independentPreviewRereadsBalanceWithoutRevalidatingTheStoredCapOrMutatingTheTransaction() {
-        var trx = stubTransaction(false);
-        trx.setAdditionalProperties(Map.of("original", "value"));
+    void previewRereadsTheCurrentPaymentBudgetOnEveryEvaluation() {
+        stubTransaction(false);
         stubPublication(REVISION, null);
         stubEligibleWallet();
         when(budgets.findByKey(KEY)).thenReturn(Optional.of(budget(150)), Optional.of(budget(60)), Optional.of(budget(0)));
@@ -155,12 +154,31 @@ class BarcodeBudgetFlowTest {
         assertEquals(SyncTrxStatus.REJECTED, exhausted.getStatus());
         assertEquals(0L, exhausted.getRewardCents());
         assertEquals("PII", first.getUserId());
+        verify(budgets, times(3)).findByKey(KEY);
+        verify(transactions, times(3)).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+                eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED));
+        verifyNoMoreInteractions(budgets, transactions);
+        verifyNoInteractions(transactionService, calculator);
+    }
+
+    @Test
+    void previewDoesNotWriteToTheTransactionOrPaymentBudget() {
+        var trx = stubTransaction(false);
+        trx.setAdditionalProperties(Map.of("original", "value"));
+        stubPublication(REVISION, null);
+        stubBudget(150);
+        when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
+
+        var result = preview().previewPayment(ID, CODE, Map.of(), 1_000L);
+
+        assertEquals(SyncTrxStatus.REWARDED, result.getStatus());
+        assertEquals(150L, result.getRewardCents());
         assertEquals(300L, trx.getVoucherAmountCents());
         assertNull(trx.getAmountCents());
         assertNull(trx.getTrxChargeDate());
         assertEquals(Map.of("original", "value"), trx.getAdditionalProperties());
-        verify(budgets, times(3)).findByKey(KEY);
-        verify(transactions, times(3)).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+        verify(budgets).findByKey(KEY);
+        verify(transactions).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
                 eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED));
         verifyNoMoreInteractions(budgets, transactions);
         verifyNoInteractions(transactionService, calculator);
