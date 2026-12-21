@@ -112,7 +112,9 @@ This layer adds atomic standard- and extended-barcode cancellation to Payment's 
 
 ## P06 barcode cancellation
 
-After external merchant/POS checks, cancellation locks the barcode payment, rechecks its context and status, and reads its allocation. An authorized payment with an allocation reverses the recorded spend and amount from the original beneficiary budget, regardless of household membership, and decrements the transaction count exactly once. Payment status, revision, budget version and the trigger's `TRANSACTION_CANCELLED` row commit together. The allocation is retained; a retry sees `CANCELLED` and returns the existing `TRX_DELETE_NOT_ALLOWED` error without a second credit. Unused cancellation does not touch the budget; rejected transactions have no allocation to reverse.
+After external merchant/POS checks, cancellation locks the barcode payment, rechecks its context and status, and reads its allocation. An authorized payment with an allocation reverses the recorded spend and amount from the original beneficiary budget, regardless of household membership, and decrements the transaction count exactly once. Payment status, revision, budget version and the trigger's `TRANSACTION_CANCELLED` row commit together. The allocation is retained; a retry sees `CANCELLED` and returns the existing `TRX_DELETE_NOT_ALLOWED` error without a second credit.
+
+The merchant endpoint only cancels authorized barcode payments. `CREATED` and `IDENTIFIED` barcodes fail with `TRX_DELETE_NOT_ALLOWED`; they do not yet have merchant/POS context. `INVOICED` and other unsupported statuses also fail without changing the budget. Beneficiary-initiated cancellation of a `CREATED` barcode belongs to a separate operation.
 
 When an authorized extended barcode is cancelled, Payment also creates a replacement transaction with the same barcode code, issue date, voucher cap and expiry, allowing the user to keep using that barcode. Cancellation of any authorized barcode requires a recorded allocation; a missing allocation fails with `PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING` and never falls back to Calculator.
 

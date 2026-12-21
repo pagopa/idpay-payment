@@ -5,6 +5,7 @@ import it.gov.pagopa.payment.dto.Reward;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
@@ -12,6 +13,8 @@ import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -22,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
+import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.TRX_DELETE_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -90,6 +94,25 @@ class BarcodeCancellationTransactionTest {
 
         assertEquals("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", error.getCode());
         verifyNoInteractions(budgets, barCodeCreationService, transactionRepository);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SyncTrxStatus.class, names = {"CREATED", "IDENTIFIED", "INVOICED"})
+    void merchantCancellationRejectsNonAuthorizedBarcodes(SyncTrxStatus status) {
+        var payment = Transaction.builder()
+                .id(PAYMENT_ID)
+                .trxCode(TRX_CODE)
+                .status(status)
+                .channel("BARCODE")
+                .build();
+        when(payments.lockPayment(PAYMENT_ID, TRX_CODE)).thenReturn(payment);
+
+        var error = assertThrows(OperationNotAllowedException.class,
+                () -> barcodeCancellation.cancelPayment(PAYMENT_ID, TRX_CODE, ignored -> { }));
+
+        assertEquals(TRX_DELETE_NOT_ALLOWED, error.getCode());
+        assertEquals(status, payment.getStatus());
+        verifyNoInteractions(allocations, budgets, barCodeCreationService, transactionRepository);
     }
 
     private Transaction extendedAuthorizedPayment() {

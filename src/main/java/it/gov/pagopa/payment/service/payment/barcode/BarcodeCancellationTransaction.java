@@ -48,8 +48,6 @@ public class BarcodeCancellationTransaction {
         boolean wasAuthorized = payment.getStatus() == SyncTrxStatus.AUTHORIZED;
         boolean isReset = Boolean.TRUE.equals(payment.getExtendedAuthorization());
         switch (payment.getStatus()) {
-            case CREATED, IDENTIFIED -> { }
-            case INVOICED -> { return payment; }
             case AUTHORIZED -> {
                 var allocation = allocations.findByTransactionId(id);
                 if (allocation.isEmpty()) {
