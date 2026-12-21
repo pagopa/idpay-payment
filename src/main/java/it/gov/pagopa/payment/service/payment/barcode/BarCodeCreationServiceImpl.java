@@ -169,6 +169,21 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         }
     }
 
+    public Transaction recreateExtendedTransactionPostDelete(Transaction originalTransaction) {
+        try {
+            // Reusing an existing barcode is not a new issuance and must not revalidate current initiative dates.
+            return transactionMapper.transactionBarCodeCreationRequestToTransaction(
+                    new TransactionBarCodeCreationRequest(originalTransaction.getInitiativeId(),
+                            originalTransaction.getVoucherAmountCents()),
+                    originalTransaction.getChannel(), originalTransaction.getUserId(),
+                    originalTransaction.getInitiativeName(), new HashMap<>(), true,
+                    originalTransaction.getTrxEndDate());
+        } catch (RuntimeException e) {
+            logErrorCreatedTransaction(originalTransaction.getInitiativeId(), originalTransaction.getUserId());
+            throw e;
+        }
+    }
+
 
     @NotNull
     private Transaction generateAndSaveTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, String channel,
