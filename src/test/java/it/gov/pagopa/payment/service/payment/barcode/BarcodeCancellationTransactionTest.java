@@ -96,6 +96,23 @@ class BarcodeCancellationTransactionTest {
         verifyNoInteractions(budgets, barCodeCreationService, transactionRepository);
     }
 
+    @Test
+    void nonBarcodePaymentCannotUseBarcodeCancellation() {
+        var payment = Transaction.builder()
+                .id(PAYMENT_ID)
+                .trxCode(TRX_CODE)
+                .status(SyncTrxStatus.AUTHORIZED)
+                .channel("QRCODE")
+                .build();
+        when(payments.lockPayment(PAYMENT_ID, TRX_CODE)).thenReturn(payment);
+
+        var error = assertThrows(OperationNotAllowedException.class,
+                () -> barcodeCancellation.cancelPayment(PAYMENT_ID, TRX_CODE, ignored -> { }));
+
+        assertEquals(TRX_DELETE_NOT_ALLOWED, error.getCode());
+        verifyNoInteractions(allocations, budgets, barCodeCreationService, transactionRepository);
+    }
+
     @ParameterizedTest
     @EnumSource(value = SyncTrxStatus.class, names = {"CREATED", "IDENTIFIED", "INVOICED"})
     void merchantCancellationRejectsNonAuthorizedBarcodes(SyncTrxStatus status) {
