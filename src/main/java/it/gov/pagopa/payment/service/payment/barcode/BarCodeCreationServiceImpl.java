@@ -87,16 +87,8 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         try {
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
             InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
-            if (!initiativeId.equals(initiative.getInitiativeId())) {
-                throw BarcodeBudgetPolicyService.policyUnavailable(
-                        new IllegalArgumentException("initiativeConfig must match the requested initiative"));
-            }
-
-            var beneficiaryType = BarcodeBudgetService.requireBeneficiaryType(initiative.getBeneficiaryType());
-            var wallet = commonAuthService.checkWalletStatusAndReturn(initiativeId, userId);
-            var key = barcodeBudgetService.resolveBudgetKey(
-                    initiativeId, beneficiaryType, userId, wallet.getFamilyId());
-            Budget budget = BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
+            requireMatchingInitiative(initiativeId, initiative);
+            Budget budget = readBeneficiaryBudget(initiativeId, initiative, userId);
             if (budget.availableCents() == 0) {
                 throw budgetExhausted(initiativeId);
             }
@@ -139,8 +131,17 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
         try {
             InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
-            checkVoucherAmountCents(trxBarCodeCreationRequest.getInitiativeId(), trxBarCodeCreationRequest.getVoucherAmountCents());
-            trxBarCodeCreationRequest.setVoucherAmountCents(trxBarCodeCreationRequest.getVoucherAmountCents());
+            String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
+            requireMatchingInitiative(initiativeId, initiative);
+            Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
+            checkVoucherAmountCents(initiativeId, requestedAmountCents);
+            if (requestedAmountCents == null) {
+                Budget budget = readBeneficiaryBudget(initiativeId, initiative, userId);
+                if (budget.availableCents() == 0) {
+                    throw budgetExhausted(initiativeId);
+                }
+                trxBarCodeCreationRequest.setVoucherAmountCents(budget.availableCents());
+            }
             Transaction transaction = generateAndSaveTransaction(
                     trxBarCodeCreationRequest, channel, userId, true, initiative, authorizationExpirationMinutes);
 
@@ -245,6 +246,21 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
         checkInitiativeValidPeriod(today, initiative, getFlow());
         return initiative;
+    }
+
+    private Budget readBeneficiaryBudget(String initiativeId, InitiativeConfig initiative, String userId) {
+        var beneficiaryType = BarcodeBudgetService.requireBeneficiaryType(initiative.getBeneficiaryType());
+        var wallet = commonAuthService.checkWalletStatusAndReturn(initiativeId, userId);
+        var key = barcodeBudgetService.resolveBudgetKey(
+                initiativeId, beneficiaryType, userId, wallet.getFamilyId());
+        return BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
+    }
+
+    private static void requireMatchingInitiative(String initiativeId, InitiativeConfig initiative) {
+        if (!initiativeId.equals(initiative.getInitiativeId())) {
+            throw BarcodeBudgetPolicyService.policyUnavailable(
+                    new IllegalArgumentException("initiativeConfig must match the requested initiative"));
+        }
     }
 
     private void logCreatedTransaction(String initiativeId, String id, String trxCode, String userId) {

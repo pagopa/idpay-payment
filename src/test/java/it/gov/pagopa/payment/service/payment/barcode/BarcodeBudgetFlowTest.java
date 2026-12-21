@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.AMOUNT_NOT_VALID;
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 import static org.junit.jupiter.api.Assertions.*;
@@ -135,9 +137,8 @@ class BarcodeBudgetFlowTest {
     }
 
     @Test
-    void independentPreviewRereadsBalanceWithoutRevalidatingTheStoredCapOrMutatingTheTransaction() {
-        var trx = stubTransaction(false);
-        trx.setAdditionalProperties(Map.of("original", "value"));
+    void previewRereadsTheCurrentPaymentBudgetOnEveryEvaluation() {
+        stubTransaction(false);
         stubPublication(REVISION, null);
         stubEligibleWallet();
         when(budgets.findByKey(KEY)).thenReturn(Optional.of(budget(150)), Optional.of(budget(60)), Optional.of(budget(0)));
@@ -153,12 +154,31 @@ class BarcodeBudgetFlowTest {
         assertEquals(SyncTrxStatus.REJECTED, exhausted.getStatus());
         assertEquals(0L, exhausted.getRewardCents());
         assertEquals("PII", first.getUserId());
+        verify(budgets, times(3)).findByKey(KEY);
+        verify(transactions, times(3)).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+                eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED));
+        verifyNoMoreInteractions(budgets, transactions);
+        verifyNoInteractions(transactionService, calculator);
+    }
+
+    @Test
+    void previewDoesNotWriteToTheTransactionOrPaymentBudget() {
+        var trx = stubTransaction(false);
+        trx.setAdditionalProperties(Map.of("original", "value"));
+        stubPublication(REVISION, null);
+        stubBudget(150);
+        when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
+
+        var result = preview().previewPayment(ID, CODE, Map.of(), 1_000L);
+
+        assertEquals(SyncTrxStatus.REWARDED, result.getStatus());
+        assertEquals(150L, result.getRewardCents());
         assertEquals(300L, trx.getVoucherAmountCents());
         assertNull(trx.getAmountCents());
         assertNull(trx.getTrxChargeDate());
         assertEquals(Map.of("original", "value"), trx.getAdditionalProperties());
-        verify(budgets, times(3)).findByKey(KEY);
-        verify(transactions, times(3)).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
+        verify(budgets).findByKey(KEY);
+        verify(transactions).findByTrxCodeAndInitiativeIdAndTrxEndDateGreaterThanEqualAndStatusNot(
                 eq(CODE), eq(ID), any(OffsetDateTime.class), eq(SyncTrxStatus.CANCELLED));
         verifyNoMoreInteractions(budgets, transactions);
         verifyNoInteractions(transactionService, calculator);
@@ -241,6 +261,42 @@ class BarcodeBudgetFlowTest {
         assertEquals(300L, service.previewPayment(ID, CODE, Map.of(), 1_000L).getRewardCents());
         verify(budgets).findByKey(KEY);
         verifyNoInteractions(calculator);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rewardEvaluationRequiresAStoredVoucherCapForEveryBarcodeType(boolean extended) {
+        var transaction = stubTransaction(extended);
+        transaction.setVoucherAmountCents(null);
+        stubPublication(REVISION, null);
+        stubBudget(500);
+        var service = preview();
+
+        var error = assertThrows(TransactionInvalidException.class,
+                () -> service.previewPayment(ID, CODE, Map.of(), 1_000L));
+
+        assertEquals(AMOUNT_NOT_VALID, error.getCode());
+        verify(budgets).findByKey(KEY);
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
+    void extendedIssuanceAssignsAvailableBudgetWhenNoCapIsRequested() {
+        when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
+        stubBudget(500);
+
+        var request = new TransactionBarCodeCreationRequest(ID, null);
+        var response = creation().createExtendedTransaction(request, TRX_CHANNEL_BARCODE, USER);
+
+        assertEquals(500L, request.getVoucherAmountCents());
+        var saved = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionService).generateTrxCodeAndSave(saved.capture(), anyString());
+        assertEquals(500L, saved.getValue().getVoucherAmountCents());
+        assertTrue(saved.getValue().getExtendedAuthorization());
+        assertEquals(500L, response.getVoucherAmountCents());
+        verify(budgets).findByKey(KEY);
+        verify(wallet).getWallet(ID, USER);
+        verifyNoInteractions(policies, calculator);
     }
 
     @Test
