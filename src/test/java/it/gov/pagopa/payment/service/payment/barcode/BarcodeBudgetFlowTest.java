@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -244,25 +245,10 @@ class BarcodeBudgetFlowTest {
         verifyNoInteractions(calculator);
     }
 
-    @Test
-    void caplessExtendedPreviewUsesRemainingBudgetWithoutPersistingACap() {
-        var transaction = stubTransaction(true);
-        transaction.setVoucherAmountCents(null);
-        stubPublication(REVISION, null);
-        stubBudget(500);
-        when(decrypt.getPiiByToken(USER)).thenReturn(new DecryptCfDTO("PII"));
-
-        var result = preview().previewPayment(ID, CODE, Map.of(), 1_000L);
-
-        assertEquals(500L, result.getRewardCents());
-        assertNull(transaction.getVoucherAmountCents());
-        verify(budgets).findByKey(KEY);
-        verifyNoInteractions(calculator);
-    }
-
-    @Test
-    void standardPreviewStillRequiresAStoredVoucherCap() {
-        var transaction = stubTransaction(false);
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rewardEvaluationRequiresAStoredVoucherCapForEveryBarcodeType(boolean extended) {
+        var transaction = stubTransaction(extended);
         transaction.setVoucherAmountCents(null);
         stubPublication(REVISION, null);
         stubBudget(500);
@@ -273,6 +259,25 @@ class BarcodeBudgetFlowTest {
         assertEquals(AMOUNT_NOT_VALID, error.getCode());
         verify(budgets).findByKey(KEY);
         verifyNoInteractions(calculator);
+    }
+
+    @Test
+    void extendedIssuanceAssignsAvailableBudgetWhenNoCapIsRequested() {
+        when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
+        stubBudget(500);
+
+        var request = new TransactionBarCodeCreationRequest(ID, null);
+        var response = creation().createExtendedTransaction(request, TRX_CHANNEL_BARCODE, USER);
+
+        assertEquals(500L, request.getVoucherAmountCents());
+        var saved = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionService).generateTrxCodeAndSave(saved.capture(), anyString());
+        assertEquals(500L, saved.getValue().getVoucherAmountCents());
+        assertTrue(saved.getValue().getExtendedAuthorization());
+        assertEquals(500L, response.getVoucherAmountCents());
+        verify(budgets).findByKey(KEY);
+        verify(wallet).getWallet(ID, USER);
+        verifyNoInteractions(policies, calculator);
     }
 
     @Test

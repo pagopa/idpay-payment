@@ -70,7 +70,7 @@ class BarcodeAuthorizationTransaction {
         }
         var live = BarcodeBudgetService.evaluateReward(policy, preparation.transactionAmountCents(),
                 preparation.additionalProperties().get(BarcodeBudgetService.PRODUCT_TYPE_KEY),
-                budget, payment.getVoucherAmountCents(), Boolean.TRUE.equals(payment.getExtendedAuthorization()));
+                budget, payment.getVoucherAmountCents());
         if (live.outcome() != Outcome.REWARDED) {
             return reject(payment, preparation, now, rejectionReasons(live.outcome()));
         }

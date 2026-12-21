@@ -123,8 +123,7 @@ public class BarCodeAuthPaymentServiceImpl implements BarCodeAuthPaymentService 
         }
         var key = barcodeBudgetService.resolveBudgetKey(policy, transaction.getUserId(), wallet.getFamilyId());
         var evaluation = BarcodeBudgetService.evaluateReward(policy, amountCents, productType,
-                barcodeBudgetService.readBudget(key), transaction.getVoucherAmountCents(),
-                Boolean.TRUE.equals(transaction.getExtendedAuthorization()));
+                barcodeBudgetService.readBudget(key), transaction.getVoucherAmountCents());
         return AuthPaymentDTO.builder()
                 .trxCode(transaction.getTrxCode())
                 .trxDate(transaction.getTrxDate())
