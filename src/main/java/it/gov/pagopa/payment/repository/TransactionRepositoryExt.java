@@ -197,7 +197,7 @@ public interface TransactionRepositoryExt {
           AND t.initiativeId = :initiativeId
           AND t.channel = :channel
           AND t.status = :status
-          AND (t.trxEndDate IS NULL OR t.trxEndDate >= :now)
+          AND t.trxEndDate >= :now
       """)
   List<Transaction> findNotExpiredByUserIdAndInitiativeIdAndChannelAndStatus(
           @Param("userId") String userId,
