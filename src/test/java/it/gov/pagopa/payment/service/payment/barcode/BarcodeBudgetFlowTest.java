@@ -79,8 +79,8 @@ class BarcodeBudgetFlowTest {
     @Mock private AuditUtilities audit;
 
     @ParameterizedTest
-    @CsvSource(value = {"false, null, 500, 5", "false, 500, 500, 15",
-            "false, 200, 200, 15", "true, 501, 500, 5"}, nullValues = "null")
+    @CsvSource(value = {"false, null, 500, 15", "false, 500, 500, 15",
+            "false, 200, 200, 15", "true, 501, 500, 15"}, nullValues = "null")
     void issuesUnifiedVoucherUsingPaymentFunds(boolean v1, Long selected, long cap, int minutes) {
         stubIssuanceRule();
         stubBudget(500);
@@ -116,7 +116,23 @@ class BarcodeBudgetFlowTest {
                 .createTransaction(new TransactionBarCodeCreationRequest(ID, selectedCap), TRX_CHANNEL_BARCODE, USER);
         assertEquals(500L, response.getVoucherAmountCents());
         assertEquals(500L, response.getResidualBudgetCents());
-        assertEquals(300L, response.getTrxExpirationSeconds());
+        assertEquals(900L, response.getTrxExpirationSeconds());
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"null, 300", "0, 300", "-1, 300"}, nullValues = "null")
+    void legacyIssuanceFallsBackToDefaultDurationWhenConfiguredMinutesAreNotPositive(
+            Integer configuredMinutes, long expectedExpirationSeconds) {
+        var rule = issuanceRule();
+        rule.getInitiativeConfig().setAuthorizationExpirationMinutes(configuredMinutes);
+        when(rules.findById(ID)).thenReturn(Optional.of(rule));
+        stubBudget(500);
+
+        var response = creation().createLegacyTransaction(
+                new TransactionBarCodeCreationRequest(ID, 600L), TRX_CHANNEL_BARCODE, USER);
+
+        assertEquals(500L, response.getVoucherAmountCents());
+        assertEquals(expectedExpirationSeconds, response.getTrxExpirationSeconds());
     }
 
     @ParameterizedTest

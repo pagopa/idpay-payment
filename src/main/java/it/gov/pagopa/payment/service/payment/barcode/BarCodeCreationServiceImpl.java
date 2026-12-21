@@ -94,7 +94,9 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             }
             Long responseBudgetCents = budget.availableCents();
             Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
-            int expirationMinutes = authorizationExpirationMinutes;
+            Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
+            int expirationMinutes = configuredMinutes != null && configuredMinutes > 0
+                    ? configuredMinutes : authorizationExpirationMinutes;
             boolean dynamicVoucher = useVoucherCreationV2 && Boolean.TRUE.equals(initiative.getDynamicVoucherEnabled());
             boolean shouldApplyRequestedVoucherAmount = dynamicVoucher && requestedAmountCents != null;
             if (shouldApplyRequestedVoucherAmount) {
@@ -103,10 +105,6 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                 }
                 if (requestedAmountCents > responseBudgetCents) {
                     throw new VoucherAmountExceedsBalanceException(initiativeId);
-                }
-                Integer configuredMinutes = initiative.getAuthorizationExpirationMinutes();
-                if (configuredMinutes != null && configuredMinutes > 0) {
-                    expirationMinutes = configuredMinutes;
                 }
             }
             Long voucherAmountCents = Voucher.atIssuance(

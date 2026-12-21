@@ -220,6 +220,8 @@ class BarCodeAuthPaymentServiceImplTest {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         trx.setUserId(USER_ID);
         trx.setVoucherAmountCents(10_000L);
+        OffsetDateTime trxEndDate = OffsetDateTime.parse("2026-12-10T16:00:00+01:00");
+        trx.setTrxEndDate(trxEndDate);
         String initiativeId = trx.getInitiativeId();
         stubPaymentBudget(trx);
         Map<String, String> additionalProperties = Map.of("customField", "customValue", "productType", "DIGITAL");
@@ -234,6 +236,7 @@ class BarCodeAuthPaymentServiceImplTest {
         verify(commonAuthServiceMock).checkWalletStatusAndReturn(initiativeId, USER_ID);
         verify(barcodeBudgetService).resolveBudgetKey(any(BarcodeRewardPolicy.class), eq(USER_ID), eq("FAMILY"));
         verify(commonAuthServiceMock, never()).previewPayment(any(), any());
+        assertEquals(trxEndDate, result.getTrxEndDate());
     }
 
     @Test

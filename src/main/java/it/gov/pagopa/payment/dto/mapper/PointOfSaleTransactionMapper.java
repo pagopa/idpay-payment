@@ -51,7 +51,8 @@ public class PointOfSaleTransactionMapper {
         InvoiceData invoiceFile = null;
 
         if ((SyncTrxStatus.INVOICED.equals(trx.getStatus())
-                || SyncTrxStatus.REWARDED.equals(trx.getStatus()))
+                || SyncTrxStatus.REWARDED.equals(trx.getStatus())
+                || SyncTrxStatus.REVOKED.equals(trx.getStatus()))
                 && trx.getInvoiceData() != null) {
             invoiceFile = InvoiceData.builder()
                     .filename(trx.getInvoiceData().getFilename())

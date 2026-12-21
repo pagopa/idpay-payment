@@ -15,6 +15,7 @@ public class PreviewPaymentResultDTO {
 
     private String trxCode;
     private OffsetDateTime trxDate;
+    private OffsetDateTime trxEndDate;
     private SyncTrxStatus status;
     private Long originalAmountCents;
     private Long rewardCents;
