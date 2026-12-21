@@ -3,6 +3,7 @@ package it.gov.pagopa.payment.repository;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -190,6 +191,23 @@ public interface TransactionRepositoryExt {
   @Query("DELETE FROM Transaction t WHERE t.id IN :ids")
   void bulkDeleteByIds(@Param("ids") List<String> ids);
 
+  @Query("""
+        SELECT t FROM Transaction t
+        WHERE t.userId = :userId
+          AND t.initiativeId = :initiativeId
+          AND t.channel = :channel
+          AND t.status = :status
+          AND t.trxEndDate >= :now
+      """)
+  List<Transaction> findNotExpiredByUserIdAndInitiativeIdAndChannelAndStatus(
+          @Param("userId") String userId,
+          @Param("initiativeId") String initiativeId,
+          @Param("channel") String channel,
+          @Param("status") SyncTrxStatus status,
+          @Param("now") OffsetDateTime now,
+          Pageable pageable
+  );
+
   @Query(value = """
         UPDATE transaction t SET
             "trxChargeDate" = (NOW()),
@@ -205,10 +223,10 @@ public interface TransactionRepositoryExt {
   );
 
   @Query(value = """
-        UPDATE transaction 
+        UPDATE transaction
         SET "elaborationDateTime" = (NOW())
         WHERE id = (
-          SELECT t.id 
+          SELECT t.id
           FROM transaction t
           WHERE t."trxDate" < :maxTrxDate
             AND t.status IN (:statusList)
@@ -221,7 +239,7 @@ public interface TransactionRepositoryExt {
           ORDER BY t."trxDate" ASC
           LIMIT 1
           FOR UPDATE SKIP LOCKED
-        ) 
+        )
         RETURNING *
         """, nativeQuery = true)
   Optional<Transaction> findAndModifyExpiredTransaction(
@@ -234,20 +252,20 @@ public interface TransactionRepositoryExt {
   @Modifying
   @Transactional
   @Query(value = """
-      UPDATE transaction 
-      SET status = 'EXPIRED', 
+      UPDATE transaction
+      SET status = 'EXPIRED',
           "updateDate" = NOW(),
           "transactionRevision" = COALESCE("transactionRevision", 0) + 1
-      WHERE "initiativeId" = :initiativeId 
-        AND status = 'CREATED' 
-        AND "trxEndDate" IS NOT NULL 
-        AND "extendedAuthorization" = TRUE 
-        AND ("trxEndDate" < :now) 
+      WHERE "initiativeId" = :initiativeId
+        AND status = 'CREATED'
+        AND "trxEndDate" IS NOT NULL
+        AND "extendedAuthorization" = TRUE
+        AND ("trxEndDate" < :now)
         AND ("userId" IS NULL OR "userId" NOT IN (
-            SELECT DISTINCT t2."userId" 
-            FROM transaction t2 
-            WHERE t2."initiativeId" = :initiativeId 
-              AND t2.status = 'AUTHORIZED' 
+            SELECT DISTINCT t2."userId"
+            FROM transaction t2
+            WHERE t2."initiativeId" = :initiativeId
+              AND t2.status = 'AUTHORIZED'
               AND t2."userId" IS NOT NULL
         ))
       """, nativeQuery = true)
@@ -264,7 +282,7 @@ public interface TransactionRepositoryExt {
             t.rejectionReasons = :rejectionReasons,
             t.updateDate = CURRENT_TIMESTAMP,
             t.transactionRevision = COALESCE(t.transactionRevision, 0) + 1
-        WHERE t.id = :trxId 
+        WHERE t.id = :trxId
           AND t.status = :expectedStatus
     """)
   int updateTrxPostTimeout(
@@ -277,7 +295,7 @@ public interface TransactionRepositoryExt {
   @Query(value = """
       DELETE FROM transaction
       WHERE id IN (
-          SELECT id 
+          SELECT id
           FROM transaction
           WHERE "initiativeId" = :initiativeId
           LIMIT :pageSize
