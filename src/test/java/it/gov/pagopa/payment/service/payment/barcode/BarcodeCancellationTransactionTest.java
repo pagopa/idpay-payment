@@ -32,7 +32,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class BarcodeVoidTransactionTest {
+class BarcodeCancellationTransactionTest {
 
     private static final String PAYMENT_ID = "payment";
     private static final String TRX_CODE = "barcode-code";
@@ -43,10 +43,10 @@ class BarcodeVoidTransactionTest {
     @Mock private BeneficiaryBudgetRepository budgets;
     @Mock private BarCodeCreationServiceImpl barCodeCreationService;
     @Mock private TransactionRepository transactionRepository;
-    @InjectMocks private BarcodeVoidTransaction barcodeVoid;
+    @InjectMocks private BarcodeCancellationTransaction barcodeCancellation;
 
     @Test
-    void extendedBarcodeVoidReversesAllocationAndReissuesTheSameBarcode() {
+    void extendedBarcodeCancellationReversesAllocationAndReissuesTheSameBarcode() {
         var payment = extendedAuthorizedPayment();
         var trxDate = payment.getTrxDate();
         var trxEndDate = payment.getTrxEndDate();
@@ -62,7 +62,7 @@ class BarcodeVoidTransactionTest {
                 any(TransactionBarCodeCreationRequest.class), eq("BARCODE"), eq("user"), eq(trxEndDate)))
                 .thenReturn(replacement);
 
-        var result = barcodeVoid.voidPayment(PAYMENT_ID, TRX_CODE, ignored -> { });
+        var result = barcodeCancellation.cancelPayment(PAYMENT_ID, TRX_CODE, ignored -> { });
 
         assertSame(payment, result);
         assertEquals(SyncTrxStatus.CANCELLED, payment.getStatus());
@@ -86,7 +86,7 @@ class BarcodeVoidTransactionTest {
         when(allocations.findByTransactionId(PAYMENT_ID)).thenReturn(Optional.empty());
 
         var error = assertThrows(ClientExceptionWithBody.class,
-                () -> barcodeVoid.voidPayment(PAYMENT_ID, TRX_CODE, ignored -> { }));
+                () -> barcodeCancellation.cancelPayment(PAYMENT_ID, TRX_CODE, ignored -> { }));
 
         assertEquals("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", error.getCode());
         verifyNoInteractions(budgets, barCodeCreationService, transactionRepository);

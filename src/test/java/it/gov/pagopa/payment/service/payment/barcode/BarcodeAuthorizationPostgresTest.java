@@ -99,7 +99,7 @@ class BarcodeAuthorizationPostgresTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BeneficiaryBudgetRepository budgets;
     @Autowired private BarcodeAuthorizationTransaction authorization;
-    @Autowired private BarcodeVoidTransaction barcodeVoid;
+    @Autowired private BarcodeCancellationTransaction barcodeCancellation;
     @Autowired private BarCodeCreationServiceImpl barCodeCreationService;
     @Autowired private TransactionRepository transactionRepositoryForVoid;
     @Autowired private EntityManager entityManager;
@@ -347,7 +347,7 @@ class BarcodeAuthorizationPostgresTest {
     }
 
     @Test
-    void extendedBarcodeVoidReversesPaymentBudgetAndReissuesTheSameBarcode() {
+    void extendedBarcodeCancellationReversesPaymentBudgetAndReissuesTheSameBarcode() {
         var created = insertPayment("extended-void", 80, 4);
         jdbc.update("UPDATE " + SCHEMA + "transaction SET \"extendedAuthorization\" = TRUE WHERE id = ?", created.id());
         var payment = new ExpectedTransaction(created.id(), created.initiativeId(), created.trxCode(), created.userId(),
@@ -424,7 +424,7 @@ class BarcodeAuthorizationPostgresTest {
             var stale = entityManager.find(Transaction.class, payment.id());
             independent.executeWithoutResult(winner -> authorization.authorize(payment, perBarcode()));
             assertEquals(SyncTrxStatus.CREATED, stale.getStatus());
-            barcodeVoid.voidPayment(payment.id(), payment.trxCode(),
+            barcodeCancellation.cancelPayment(payment.id(), payment.trxCode(),
                     locked -> assertEquals(SyncTrxStatus.AUTHORIZED, locked.getStatus()));
             entityManager.flush();
             assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 2, 0), budget());
@@ -480,7 +480,7 @@ class BarcodeAuthorizationPostgresTest {
         });
         return new CommonCancelServiceImpl(repository, calculator,
                 mock(TransactionNotifierService.class, noExternalEffects), null, mock(AuditUtilities.class),
-                mock(BarCodeCreationServiceImpl.class, noExternalEffects), merchant, barcodeVoid);
+                mock(BarCodeCreationServiceImpl.class, noExternalEffects), merchant, barcodeCancellation);
     }
 
     private void cancel(CommonCancelServiceImpl endpoint, ExpectedTransaction payment) {
@@ -598,7 +598,7 @@ class BarcodeAuthorizationPostgresTest {
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
     @Import({BeneficiaryBudgetRepositoryImpl.class, BarcodeSpendAllocationRepository.class,
-            BarcodeAuthorizationTransaction.class, BarcodeVoidTransaction.class})
+            BarcodeAuthorizationTransaction.class, BarcodeCancellationTransaction.class})
     static class Config {
         @Bean
         BarCodeCreationServiceImpl barCodeCreationService() {

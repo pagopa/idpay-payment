@@ -19,7 +19,7 @@ import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredExcept
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCreationServiceImpl;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeVoidTransaction;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeCancellationTransaction;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import it.gov.pagopa.payment.utils.RewardConstants;
 import it.gov.pagopa.payment.utils.Utilities;
@@ -53,7 +53,7 @@ public class CommonCancelServiceImpl {
     private final PaymentErrorNotifierService paymentErrorNotifierService;
     private final AuditUtilities auditUtilities;
     private final MerchantConnector merchantConnector;
-    private final BarcodeVoidTransaction barcodeVoid;
+    private final BarcodeCancellationTransaction barcodeCancellation;
     private static final String RESET_TRANSACTION = "RESET_TRANSACTION";
     private static final String CANCEL_TRANSACTION = "CANCEL_TRANSACTION";
 
@@ -68,7 +68,7 @@ public class CommonCancelServiceImpl {
             AuditUtilities auditUtilities,
             BarCodeCreationServiceImpl barCodeCreationService,
             MerchantConnector merchantConnector,
-            BarcodeVoidTransaction barcodeVoid) {
+            BarcodeCancellationTransaction barcodeCancellation) {
         this.transactionRepository = transactionRepository;
         this.rewardCalculatorConnector = rewardCalculatorConnector;
         this.notifierService = notifierService;
@@ -76,7 +76,7 @@ public class CommonCancelServiceImpl {
         this.auditUtilities = auditUtilities;
         this.barCodeCreationService = barCodeCreationService;
         this.merchantConnector = merchantConnector;
-        this.barcodeVoid = barcodeVoid;
+        this.barcodeCancellation = barcodeCancellation;
     }
 
     public void cancelTransaction(String initiativeId, String trxId, String merchantId, String acquirerId, String pointOfSaleId) {
@@ -90,8 +90,8 @@ public class CommonCancelServiceImpl {
 
             Transaction transaction = findAndValidateTransaction(initiativeId, trxId, merchantId, acquirerId, pointOfSaleId);
 
-            if (BarcodeVoidTransaction.isBarcode(transaction)) {
-                transaction = barcodeVoid.voidPayment(trxId, transaction.getTrxCode(),
+            if (BarcodeCancellationTransaction.isBarcode(transaction)) {
+                transaction = barcodeCancellation.cancelPayment(trxId, transaction.getTrxCode(),
                         locked -> validateCancelContext(locked, initiativeId, merchantId, acquirerId, pointOfSaleId));
             } else {
                 cancelLegacyTransaction(transaction);
@@ -153,7 +153,7 @@ public class CommonCancelServiceImpl {
         } else if (SyncTrxStatus.AUTHORIZED.equals(transaction.getStatus())) {
             handleAuthorizedTransaction(transaction);
         } else if (!SyncTrxStatus.INVOICED.equals(transaction.getStatus())) {
-            throw BarcodeVoidTransaction.notDeletable(transaction.getId());
+            throw BarcodeCancellationTransaction.notDeletable(transaction.getId());
         }
     }
 

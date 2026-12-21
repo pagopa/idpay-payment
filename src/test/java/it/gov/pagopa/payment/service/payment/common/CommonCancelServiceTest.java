@@ -16,7 +16,7 @@ import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredExcept
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import it.gov.pagopa.payment.service.payment.barcode.BarCodeCreationServiceImpl;
-import it.gov.pagopa.payment.service.payment.barcode.BarcodeVoidTransaction;
+import it.gov.pagopa.payment.service.payment.barcode.BarcodeCancellationTransaction;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,7 +61,7 @@ class CommonCancelServiceImplTest {
   @Mock
   private MerchantConnector merchantConnector;
   @Mock
-  private BarcodeVoidTransaction barcodeVoid;
+  private BarcodeCancellationTransaction barcodeCancellation;
   @InjectMocks
   private CommonCancelServiceImpl commonCancelService;
 
@@ -213,20 +213,20 @@ class CommonCancelServiceImplTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void testCancelTransaction_BarcodeUsesPaymentVoidWithoutRewardCalculator(boolean extended) {
+  void testCancelTransaction_BarcodeUsesPaymentCancellationWithoutRewardCalculator(boolean extended) {
     Transaction trx = createTransaction(SyncTrxStatus.AUTHORIZED);
     trx.setChannel("BARCODE");
     trx.setExtendedAuthorization(extended);
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
-    when(barcodeVoid.voidPayment(eq(TRX_ID), eq(trx.getTrxCode()), any())).thenAnswer(invocation -> {
+    when(barcodeCancellation.cancelPayment(eq(TRX_ID), eq(trx.getTrxCode()), any())).thenAnswer(invocation -> {
       trx.setStatus(SyncTrxStatus.CANCELLED);
       return trx;
     });
 
     commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID);
 
-    verify(barcodeVoid).voidPayment(eq(TRX_ID), eq(trx.getTrxCode()), any());
+    verify(barcodeCancellation).cancelPayment(eq(TRX_ID), eq(trx.getTrxCode()), any());
     verifyNoInteractions(rewardCalculatorConnector);
   }
 

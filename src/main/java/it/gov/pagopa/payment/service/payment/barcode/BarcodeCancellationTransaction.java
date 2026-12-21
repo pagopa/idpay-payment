@@ -26,7 +26,7 @@ import static it.gov.pagopa.payment.utils.RewardConstants.TRX_CHANNEL_BARCODE;
 
 @Service
 @RequiredArgsConstructor
-public class BarcodeVoidTransaction {
+public class BarcodeCancellationTransaction {
 
     private final BarcodeAuthorizationTransaction payments;
     private final BarcodeSpendAllocationRepository allocations;
@@ -39,7 +39,7 @@ public class BarcodeVoidTransaction {
     }
 
     @Transactional(transactionManager = "transactionManager", isolation = Isolation.READ_COMMITTED)
-    public Transaction voidPayment(String id, String trxCode, Consumer<Transaction> validateContext) {
+    public Transaction cancelPayment(String id, String trxCode, Consumer<Transaction> validateContext) {
         Transaction payment = payments.lockPayment(id, trxCode);
         validateContext.accept(payment);
         if (!isBarcode(payment)) {
