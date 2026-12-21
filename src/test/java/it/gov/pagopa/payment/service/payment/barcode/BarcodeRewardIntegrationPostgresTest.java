@@ -61,6 +61,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -119,7 +120,7 @@ class BarcodeRewardIntegrationPostgresTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private TransactionRepository payments;
+    @Autowired @Qualifier("transactionRepository") private TransactionRepository payments;
     @Autowired private BeneficiaryBudgetRepository budgets;
     @Autowired private BarcodeSpendAllocationRepository allocations;
     @Autowired private BarcodeAuthorizationTransaction authorization;
