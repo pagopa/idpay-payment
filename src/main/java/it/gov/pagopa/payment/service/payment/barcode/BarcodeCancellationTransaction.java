@@ -45,8 +45,7 @@ public class BarcodeCancellationTransaction {
         if (!isBarcode(payment)) {
             throw notCancellable(id);
         }
-        boolean wasAuthorized = payment.getStatus() == SyncTrxStatus.AUTHORIZED;
-        boolean isReset = Boolean.TRUE.equals(payment.getExtendedAuthorization());
+        boolean isExtendedAuthorization = Boolean.TRUE.equals(payment.getExtendedAuthorization());
         switch (payment.getStatus()) {
             case AUTHORIZED -> {
                 var allocation = allocations.findByTransactionId(id);
@@ -60,7 +59,8 @@ public class BarcodeCancellationTransaction {
         }
         payment.setStatus(SyncTrxStatus.CANCELLED);
         payment.incrementTransactionRevision();
-        if (wasAuthorized && isReset) {
+        // Recreate extended barcodes with the same code and validity period so they remain reusable after cancellation.
+        if (isExtendedAuthorization) {
             Transaction newTransaction = barCodeCreationService.createExtendedTransactionPostDelete(
                     new TransactionBarCodeCreationRequest(payment.getInitiativeId(), payment.getVoucherAmountCents()),
                     payment.getChannel(), payment.getUserId(), payment.getTrxEndDate());
