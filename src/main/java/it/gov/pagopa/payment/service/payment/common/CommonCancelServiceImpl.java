@@ -153,7 +153,7 @@ public class CommonCancelServiceImpl {
         } else if (SyncTrxStatus.AUTHORIZED.equals(transaction.getStatus())) {
             handleAuthorizedTransaction(transaction);
         } else if (!SyncTrxStatus.INVOICED.equals(transaction.getStatus())) {
-            throw BarcodeCancellationTransaction.notDeletable(transaction.getId());
+            throw BarcodeCancellationTransaction.notCancellable(transaction.getId());
         }
     }
 

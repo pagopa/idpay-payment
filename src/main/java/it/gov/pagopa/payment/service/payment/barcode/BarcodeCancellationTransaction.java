@@ -43,7 +43,7 @@ public class BarcodeCancellationTransaction {
         Transaction payment = payments.lockPayment(id, trxCode);
         validateContext.accept(payment);
         if (!isBarcode(payment)) {
-            throw notDeletable(id);
+            throw notCancellable(id);
         }
         boolean wasAuthorized = payment.getStatus() == SyncTrxStatus.AUTHORIZED;
         boolean isReset = Boolean.TRUE.equals(payment.getExtendedAuthorization());
@@ -58,7 +58,7 @@ public class BarcodeCancellationTransaction {
                 }
                 release(payment, allocation.orElseThrow());
             }
-            case null, default -> throw notDeletable(id);
+            case null, default -> throw notCancellable(id);
         }
         payment.setStatus(SyncTrxStatus.CANCELLED);
         payment.incrementTransactionRevision();
@@ -87,7 +87,7 @@ public class BarcodeCancellationTransaction {
         payment.setElaborationDateTime(LocalDateTime.now(ZoneId.of("Europe/Rome")));
     }
 
-    public static OperationNotAllowedException notDeletable(String id) {
+    public static OperationNotAllowedException notCancellable(String id) {
         return new OperationNotAllowedException(ExceptionCode.TRX_DELETE_NOT_ALLOWED,
                 "Cannot cancel transaction with transactionId [%s]".formatted(id));
     }
