@@ -398,19 +398,25 @@ class BarcodeAuthorizationPostgresTest {
         authorization.authorize(captured, perBarcode());
         jdbc.update("UPDATE " + SCHEMA + "transaction SET status = 'CAPTURED' WHERE id = ?", captured.id());
         var rejected = insertPayment("rejected", 100, 0);
+        var rejectedEndpoint = endpoint(rejected, policy(1L));
         assertThrows(TransactionRejectedException.class,
-                () -> authorize(endpoint(rejected, policy(1L)), rejected));
+                () -> authorize(rejectedEndpoint, rejected));
         var created = insertPayment("created-unallocated", 80, 0);
         var identified = insertPayment("identified-unallocated", 80, 0);
         var invoiced = insertPayment("invoiced-unallocated", 80, 0);
         jdbc.update("UPDATE " + SCHEMA + "transaction SET status = 'IDENTIFIED' WHERE id = ?", identified.id());
         jdbc.update("UPDATE " + SCHEMA + "transaction SET status = 'INVOICED' WHERE id = ?", invoiced.id());
+        var createdEndpoint = cancelEndpoint(created);
+        var identifiedEndpoint = cancelEndpoint(identified);
+        var invoicedEndpoint = cancelEndpoint(invoiced);
+        var capturedEndpoint = cancelEndpoint(captured);
+        var rejectedCancellationEndpoint = cancelEndpoint(rejected);
 
-        assertThrows(OperationNotAllowedException.class, () -> cancel(cancelEndpoint(created), created));
-        assertThrows(OperationNotAllowedException.class, () -> cancel(cancelEndpoint(identified), identified));
-        assertThrows(OperationNotAllowedException.class, () -> cancel(cancelEndpoint(invoiced), invoiced));
-        assertThrows(OperationNotAllowedException.class, () -> cancel(cancelEndpoint(captured), captured));
-        assertThrows(OperationNotAllowedException.class, () -> cancel(cancelEndpoint(rejected), rejected));
+        assertThrows(OperationNotAllowedException.class, () -> cancel(createdEndpoint, created));
+        assertThrows(OperationNotAllowedException.class, () -> cancel(identifiedEndpoint, identified));
+        assertThrows(OperationNotAllowedException.class, () -> cancel(invoicedEndpoint, invoiced));
+        assertThrows(OperationNotAllowedException.class, () -> cancel(capturedEndpoint, captured));
+        assertThrows(OperationNotAllowedException.class, () -> cancel(rejectedCancellationEndpoint, rejected));
 
         assertEquals(new BeneficiaryBudget(KEY, 100, 30, 1, 1, 200), budget());
         assertEquals("CREATED", jdbc.queryForObject(
@@ -434,7 +440,18 @@ class BarcodeAuthorizationPostgresTest {
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         var failure = new IllegalStateException("injected after cancellation flush");
 
-        assertSame(failure, assertThrows(IllegalStateException.class, () -> transaction().executeWithoutResult(outer -> {
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> cancelAndFailAfterFlush(payment, independent, failure)));
+
+        assertEquals(SyncTrxStatus.AUTHORIZED, entityManager.find(Transaction.class, payment.id()).getStatus());
+        assertEquals(new BeneficiaryBudget(KEY, 100, 80, 1, 1, 200), budget());
+        assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CREATED"), eventTypes(payment.id()));
+        assertEquals(1, allocations(payment.id()));
+    }
+
+    private void cancelAndFailAfterFlush(ExpectedTransaction payment, TransactionTemplate independent,
+                                         IllegalStateException failure) {
+        transaction().executeWithoutResult(outer -> {
             var stale = entityManager.find(Transaction.class, payment.id());
             independent.executeWithoutResult(winner -> authorization.authorize(payment, perBarcode()));
             assertEquals(SyncTrxStatus.CREATED, stale.getStatus());
@@ -444,12 +461,7 @@ class BarcodeAuthorizationPostgresTest {
             assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 2, 0), budget());
             assertTrue(eventTypes(payment.id()).contains("TRANSACTION_CANCELLED"));
             throw failure;
-        })));
-
-        assertEquals(SyncTrxStatus.AUTHORIZED, entityManager.find(Transaction.class, payment.id()).getStatus());
-        assertEquals(new BeneficiaryBudget(KEY, 100, 80, 1, 1, 200), budget());
-        assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CREATED"), eventTypes(payment.id()));
-        assertEquals(1, allocations(payment.id()));
+        });
     }
 
     @ParameterizedTest
@@ -467,7 +479,8 @@ class BarcodeAuthorizationPostgresTest {
         jdbc.update("DELETE FROM " + SCHEMA + "barcode_spend_allocation WHERE transaction_id = ?", payment.id());
 
         var calculator = mock(RewardCalculatorConnector.class);
-        var error = assertThrows(ClientExceptionWithBody.class, () -> cancel(cancelEndpoint(payment, calculator), payment));
+        var cancellationEndpoint = cancelEndpoint(payment, calculator);
+        var error = assertThrows(ClientExceptionWithBody.class, () -> cancel(cancellationEndpoint, payment));
         assertEquals("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", error.getCode());
         verifyNoInteractions(calculator);
         assertEquals(new BeneficiaryBudget(KEY, 100, 80, 1, 1, 200), budget());
