@@ -27,7 +27,6 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.exception.custom.TransactionRejectedException;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
-import it.gov.pagopa.payment.model.BarcodeRewardPolicy.CountRange;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
@@ -123,8 +122,8 @@ class BarcodeRewardIntegrationPostgresTest {
     @Autowired private TransactionRepository payments;
     @Autowired private BeneficiaryBudgetRepository budgets;
     @Autowired private BarcodeSpendAllocationRepository allocations;
-    @Autowired private StandardBarcodeAuthorizationTransaction authorization;
-    @Autowired private StandardBarcodeVoidTransaction barcodeVoid;
+    @Autowired private BarcodeAuthorizationTransaction authorization;
+    @Autowired private BarcodeCancellationTransaction barcodeCancellation;
     @Autowired private PlatformTransactionManager transactionManager;
 
     private final BarcodeRewardPolicyRepository policies = mock(BarcodeRewardPolicyRepository.class);
@@ -144,7 +143,7 @@ class BarcodeRewardIntegrationPostgresTest {
         jdbc.update("DELETE FROM " + SCHEMA + "transaction_outbox");
         jdbc.update("DELETE FROM " + SCHEMA + "transaction");
         jdbc.update("DELETE FROM " + SCHEMA + "beneficiary_budget");
-        var cutoverPolicy = new BarcodeBudgetPolicyService(policies, true);
+        var budgetPolicy = new BarcodeBudgetPolicyService(policies);
         var initializer = new BeneficiaryBudgetInitializationServiceImpl(policies, budgets);
         var errorManager = new ErrorManager(null);
         beneficiaryBudgetInitializer = MockMvcBuilders.standaloneSetup(
@@ -152,7 +151,7 @@ class BarcodeRewardIntegrationPostgresTest {
                 .setControllerAdvice(errorManager,
                         new ServiceExceptionHandler(errorManager, new ServiceExceptionConfig().serviceExceptionMapper()))
                 .build();
-        owned = commands(cutoverPolicy);
+        owned = commands(budgetPolicy);
     }
 
     @ParameterizedTest
@@ -181,7 +180,7 @@ class BarcodeRewardIntegrationPostgresTest {
         assertEquals(INITIAL_AMOUNT_CENTS - scenario.reward, result.getResidualBudgetCents());
         assertEquals(preview.getAdditionalProperties(), result.getAdditionalProperties());
         assertBudget(scenario, scenario.reward, 1, 1, 200);
-        assertEquals(new Allocation(scenario.key(), scenario.reward, 1, 200), allocation(barcode).orElseThrow());
+        assertEquals(new Allocation(scenario.key(), scenario.reward, 200), allocation(barcode).orElseThrow());
         initializeBudget(scenario).andExpect(status().isNoContent());
         assertBudget(scenario, scenario.reward, 1, 1, 200);
         assertPayload(scenario, barcode, "AUTHORIZED", 1, 1, scenario.reward, scenario.reward, 1, 200, false);
@@ -258,32 +257,12 @@ class BarcodeRewardIntegrationPostgresTest {
         verifyNoInteractions(calculator, scheduler, notifier);
     }
 
-    @Test
-    void standardBarcodeStillUsesCalculatorWithCutoverOff() {
-        var scenario = PolicyCase.INDIVIDUAL_CAP;
-        publish(scenario);
-        var legacy = commands(new BarcodeBudgetPolicyService(policies, false));
-        var barcode = issue(legacy, scenario);
-        when(calculator.previewTransaction(any())).thenAnswer(call -> calculatorReward(scenario));
-        when(calculator.authorizePayment(any())).thenAnswer(call -> calculatorReward(scenario));
-
-        assertEquals(33L, legacy.auth.previewPayment(scenario.id(), barcode.getTrxCode(), Map.of(), 200L).getRewardCents());
-        assertEquals(SyncTrxStatus.AUTHORIZED, authorize(legacy, scenario, barcode).getStatus());
-        verify(calculator, times(2)).previewTransaction(argThat(trx -> Boolean.FALSE.equals(trx.getExtendedAuthorization())));
-        verify(calculator).authorizePayment(argThat(trx -> Boolean.FALSE.equals(trx.getExtendedAuthorization())));
-        verifyNoInteractions(policies);
-        assertTrue(budgets.findByKey(scenario.key()).isEmpty());
-        assertTrue(allocation(barcode).isEmpty());
-        assertTrue(eventTypes(barcode).contains("TRANSACTION_AUTHORIZATION_REQUESTED"));
-        assertEquals(SyncTrxStatus.AUTHORIZED, payments.findById(barcode.getId()).orElseThrow().getStatus());
-    }
-
     private Commands commands(BarcodeBudgetPolicyService policyService) {
         var preAuth = new CommonPreAuthServiceImpl(5, payments, calculator, audit, wallet);
         var common = new CommonAuthServiceImpl(payments, calculator, audit, wallet, preAuth, scheduler) {};
-        var inputs = new StandardBarcodeBudgetService(policyService, budgets, common);
+        var inputs = new BarcodeBudgetService(policyService, budgets);
         var transactionService = new TransactionServiceImpl(payments, null, new TrxCodeGenUtil(8), null, notifier, null, null);
-        var creation = new BarCodeCreationServiceImpl(rules, audit, mapper, wallet, transactionService, inputs, 5, 14400);
+        var creation = new BarCodeCreationServiceImpl(rules, audit, mapper, transactionService, common, inputs, 5, 14400);
         var decrypt = mock(DecryptRestConnector.class);
         when(decrypt.getPiiByToken(anyString())).thenReturn(new DecryptCfDTO("test-pii"));
         var products = mock(PaymentCheckService.class);
@@ -295,9 +274,9 @@ class BarcodeRewardIntegrationPostgresTest {
                 new NoOpBarCodeAdditionalPropertiesValidationStrategy(), new ProductGtinBarCodeAdditionalPropertiesValidationStrategy(products)),
                 validationConfig);
         var scan = new BarCodeAuthorizationExpiredServiceImpl(payments, 5, calculator, audit);
-        return new Commands(creation, new BarCodeAuthPaymentServiceImpl(scan, merchant, payments, common,
+        return new Commands(creation, new BarCodeAuthPaymentServiceImpl(scan, merchant, common,
                 decrypt, validation, inputs, authorization, audit),
-                new CommonCancelServiceImpl(payments, calculator, notifier, null, audit, creation, merchant, barcodeVoid));
+                new CommonCancelServiceImpl(payments, calculator, notifier, null, audit, creation, merchant, barcodeCancellation));
     }
 
     private void publish(PolicyCase scenario) {
@@ -309,9 +288,9 @@ class BarcodeRewardIntegrationPostgresTest {
         when(rules.findPublishedRule(scenario.id(), PUBLISHED_AT)).thenReturn(Optional.of(rule));
         when(policies.getPublishedPolicy(scenario.id())).thenReturn(new BarcodeRewardPolicy(
                 new BarcodeRewardPolicy.SnapshotId(scenario.id(), PUBLISHED_AT), scenario.type,
-                BigDecimal.valueOf(scenario == PolicyCase.COUNT_LIMIT ? 25 : 50),
+                LocalDate.MIN, LocalDate.MAX, BigDecimal.valueOf(scenario == PolicyCase.COUNT_LIMIT ? 25 : 50),
                 scenario == PolicyCase.PRODUCT_CAP ? Map.of("TV", 30L, "OTHER", 70L) : null,
-                scenario == PolicyCase.COUNT_LIMIT ? new CountRange(null, false, 1L, true) : null, "org"));
+                scenario == PolicyCase.COUNT_LIMIT ? 1L : null, "org"));
         when(wallet.getWallet(scenario.id(), scenario.user())).thenReturn(
                 WalletDTO.builder().familyId(scenario.family()).amountCents(900L).initialAmountCents(900L).build());
         when(merchant.getPointOfSale(MERCHANT, POS, scenario.id())).thenReturn(
@@ -450,8 +429,8 @@ class BarcodeRewardIntegrationPostgresTest {
     @EnableTransactionManagement
     @EnableJpaRepositories(basePackageClasses = TransactionRepository.class)
     @Import({BeneficiaryBudgetRepositoryImpl.class, BarcodeSpendAllocationRepository.class,
-            StandardBarcodeAuthorizationTransaction.class, StandardBarcodeVoidTransaction.class})
-    static class Config extends StandardBarcodeAuthorizationPostgresTest.Config {
+            BarcodeAuthorizationTransaction.class, BarcodeCancellationTransaction.class})
+    static class Config extends BarcodeAuthorizationPostgresTest.Config {
         @Bean
         @Override
         DataSource dataSource() {
