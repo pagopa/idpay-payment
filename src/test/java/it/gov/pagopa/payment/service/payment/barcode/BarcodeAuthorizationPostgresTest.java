@@ -79,6 +79,7 @@ import java.util.concurrent.TimeUnit;
 
 import static it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType.NF;
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -130,10 +131,11 @@ class BarcodeAuthorizationPostgresTest {
                 }));
                 assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
                     int pid = waitingBackend.get(5, TimeUnit.SECONDS);
-                    while (!Boolean.TRUE.equals(jdbc.queryForObject(
-                            "SELECT cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid))) {
-                        Thread.sleep(20);
-                    }
+                    await("competing authorization is blocked by the budget row lock")
+                            .pollInterval(Duration.ofMillis(20))
+                            .atMost(Duration.ofSeconds(3))
+                            .until(() -> Boolean.TRUE.equals(jdbc.queryForObject(
+                                    "SELECT cardinality(pg_blocking_pids(?)) > 0", Boolean.class, pid)));
                 });
                 return contender;
             });
@@ -269,8 +271,9 @@ class BarcodeAuthorizationPostgresTest {
         var changed = insertPayment("changed", 80, 0);
         jdbc.update("UPDATE " + SCHEMA + "transaction SET \"voucherAmountCents\" = 40 WHERE id = ?", changed.id());
 
-        assertThrows(TransactionNotFoundOrExpiredException.class, () -> authorization.authorize(expired, perBarcode()));
-        assertThrows(TransactionNotFoundOrExpiredException.class, () -> authorization.authorize(changed, perBarcode()));
+        var preparation = perBarcode();
+        assertThrows(TransactionNotFoundOrExpiredException.class, () -> authorization.authorize(expired, preparation));
+        assertThrows(TransactionNotFoundOrExpiredException.class, () -> authorization.authorize(changed, preparation));
         assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 0, 0), budget());
         assertEquals(List.of("TRANSACTION_CREATED"), eventTypes(changed.id()));
     }
@@ -280,12 +283,13 @@ class BarcodeAuthorizationPostgresTest {
         var payment = insertPayment("retried", 80, 0);
         var independent = transaction();
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var preparation = perBarcode();
         transaction().executeWithoutResult(outer -> {
             var cached = entityManager.find(Transaction.class, payment.id());
             assertEquals(SyncTrxStatus.CREATED, cached.getStatus());
-            independent.executeWithoutResult(winner -> authorization.authorize(payment, perBarcode()));
+            independent.executeWithoutResult(winner -> authorization.authorize(payment, preparation));
             assertEquals(SyncTrxStatus.CREATED, cached.getStatus());
-            assertThrows(TransactionAlreadyAuthorizedException.class, () -> authorization.authorize(payment, perBarcode()));
+            assertThrows(TransactionAlreadyAuthorizedException.class, () -> authorization.authorize(payment, preparation));
             outer.setRollbackOnly();
         });
 
@@ -297,14 +301,16 @@ class BarcodeAuthorizationPostgresTest {
     void rollsBackJdbcAllocationAndJpaPaymentAndOutboxTogether() {
         var payment = insertPayment("rolled-back", 80, 4);
         var injectedFailure = new IllegalStateException("injected after flush");
-        assertSame(injectedFailure, assertThrows(IllegalStateException.class, () -> transaction().executeWithoutResult(outer -> {
-            authorization.authorize(payment, perBarcode());
-            entityManager.flush();
-            assertEquals(1, allocations(payment.id()));
-            assertEquals(80, budget().allocatedSpendCents());
-            assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CREATED"), eventTypes(payment.id()));
-            throw injectedFailure;
-        })));
+        var template = transaction();
+        assertSame(injectedFailure, assertThrows(IllegalStateException.class,
+                () -> template.executeWithoutResult(outer -> {
+                    authorization.authorize(payment, perBarcode());
+                    entityManager.flush();
+                    assertEquals(1, allocations(payment.id()));
+                    assertEquals(80, budget().allocatedSpendCents());
+                    assertEquals(List.of("TRANSACTION_AUTHORIZED", "TRANSACTION_CREATED"), eventTypes(payment.id()));
+                    throw injectedFailure;
+                })));
 
         assertEquals(new BeneficiaryBudget(KEY, 100, 0, 0, 0, 0), budget());
         assertEquals(0, allocations(payment.id()));

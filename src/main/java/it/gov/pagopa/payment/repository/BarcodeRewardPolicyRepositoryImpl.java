@@ -17,6 +17,7 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -62,7 +63,7 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
     }
 
     private BarcodeRewardPolicy decode(String initiativeId, Document publishedRule) {
-        Date updateDate = required(publishedRule, "updateDate", Date.class);
+        Instant updateDate = required(publishedRule, "updateDate", Date.class).toInstant();
         Document config = required(publishedRule, INITIATIVE_CONFIG, Document.class);
         requireOnly(config, CONFIG_FIELDS, INITIATIVE_CONFIG);
         if (!initiativeId.equals(config.get("initiativeId")) || !"DISCOUNT".equals(config.get("initiativeRewardType"))) {
@@ -102,7 +103,7 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
             throw new IllegalArgumentException("rewardValue must be representable as a decimal", e);
         }
         Document productCaps = optional(config, "productTypeBudgetCents", Document.class);
-        return new BarcodeRewardPolicy(new SnapshotId(initiativeId, updateDate.toInstant()), beneficiaryType,
+        return new BarcodeRewardPolicy(new SnapshotId(initiativeId, updateDate), beneficiaryType,
                 initiativeConfig.getStartDate(), initiativeConfig.getEndDate(), value,
                 productCaps == null ? null : decodeProductCaps(productCaps), maxAuthorizations(config),
                 optional(config, "organizationId", String.class));

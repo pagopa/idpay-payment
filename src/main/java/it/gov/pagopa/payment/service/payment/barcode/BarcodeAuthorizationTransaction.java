@@ -22,7 +22,7 @@ import it.gov.pagopa.payment.utils.RewardConstants;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.LockModeType;
-import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -37,18 +37,29 @@ import java.util.Objects;
 import static it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl.CANNOT_OPERATE_ON_TRANSACTION_WITH_TRANSACTION_ID_AND_STATUS;
 
 @Service
-@RequiredArgsConstructor
 class BarcodeAuthorizationTransaction {
 
     private static final ZoneId ROME = ZoneId.of("Europe/Rome");
     private final EntityManager entityManager;
     private final BeneficiaryBudgetRepository budgets;
     private final BarcodeSpendAllocationRepository allocations;
+    // Lazy self-reference: transactional methods called from this class must still go through
+    // the Spring proxy so their annotation semantics are honored.
+    private final BarcodeAuthorizationTransaction self;
+
+    BarcodeAuthorizationTransaction(EntityManager entityManager, BeneficiaryBudgetRepository budgets,
+                                    BarcodeSpendAllocationRepository allocations,
+                                    @Lazy BarcodeAuthorizationTransaction self) {
+        this.entityManager = entityManager;
+        this.budgets = budgets;
+        this.allocations = allocations;
+        this.self = self;
+    }
 
     // Row locks acquired here are held until the enclosing transaction completes.
     @Transactional(transactionManager = "transactionManager", isolation = Isolation.READ_COMMITTED)
     public AuthPaymentDTO authorize(ExpectedTransaction expectedTransaction, Preparation preparation) {
-        Transaction payment = lockPayment(expectedTransaction.id(), expectedTransaction.trxCode());
+        Transaction payment = self.lockPayment(expectedTransaction.id(), expectedTransaction.trxCode());
         if (!expectedTransaction.equals(ExpectedTransaction.from(payment))) {
             throw notFound(expectedTransaction.trxCode());
         }
@@ -98,7 +109,7 @@ class BarcodeAuthorizationTransaction {
         try {
             // The request's earlier lookup may have populated the same persistence context.
             entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
-        } catch (EntityNotFoundException e) {
+        } catch (EntityNotFoundException _) {
             throw notFound(trxCode);
         }
         if (!Objects.equals(trxCode, payment.getTrxCode())) {
