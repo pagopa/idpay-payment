@@ -292,8 +292,15 @@ public final class PdfUtils {
         return c;
     }
 
+    public static String generateVoucherBarcode128Base64(String code) {
+        return generateBarcode128Base64(code, 42f, 1.55f);
+    }
 
-    public static String generateBarcode128Base64(String code) {
+    public static String generatePreauthBarcode128Base64(String code) {
+        return generateBarcode128Base64(code, 25.5F, 0.8f);
+    }
+
+    public static String generateBarcode128Base64(String code, float barHeight, float x) {
         if (code == null || code.isBlank()) {
             return null;
         }
@@ -307,8 +314,8 @@ public final class PdfUtils {
             barcode.setFont(null);
             barcode.setSize(0f);
             barcode.setBaseline(0f);
-            barcode.setBarHeight(42f);
-            barcode.setX(1.55f);
+            barcode.setBarHeight(barHeight);
+            barcode.setX(x);
 
             java.awt.Image awtImage = barcode.createAwtImage(java.awt.Color.BLACK, java.awt.Color.WHITE);
             ImageIcon icon = new ImageIcon(awtImage);

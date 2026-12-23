@@ -287,7 +287,7 @@ class PdfUtilsTest {
 
     @Test
     void generateBarcode128Base64_shouldReturnDataUri_whenValidCode() {
-        String result = PdfUtils.generateBarcode128Base64("12345678");
+        String result = PdfUtils.generateVoucherBarcode128Base64("12345678");
 
         assertNotNull(result);
         assertTrue(result.startsWith("data:image/png;base64,"));
@@ -296,8 +296,8 @@ class PdfUtilsTest {
 
     @Test
     void generateBarcode128Base64_shouldReturnNull_whenCodeNullOrBlank() {
-        assertNull(PdfUtils.generateBarcode128Base64(null));
-        assertNull(PdfUtils.generateBarcode128Base64(""));
-        assertNull(PdfUtils.generateBarcode128Base64("   "));
+        assertNull(PdfUtils.generateVoucherBarcode128Base64(null));
+        assertNull(PdfUtils.generateVoucherBarcode128Base64(""));
+        assertNull(PdfUtils.generateVoucherBarcode128Base64("   "));
     }
 }
