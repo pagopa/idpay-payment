@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -506,6 +507,53 @@ class CommonReversalServiceImplTest {
         verify(reversalPersistenceService).persist(argThat(command -> command.file() == null && command.creditNoteData() == null));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testReversalV2RejectsTotalWithoutNonEmptyCreditNote(boolean emptyFile) {
+        Transaction transaction = createDummyTransaction(SyncTrxStatus.CAPTURED, MERCHANT_ID, POS_ID);
+        when(transactionRepositoryMock.findById(TRX_ID)).thenReturn(Optional.of(transaction));
+        MultipartFile file = emptyFile
+                ? new MockMultipartFile("file", "credit_note.pdf", "application/pdf", new byte[0])
+                : null;
+
+        TransactionInvalidException exception = assertThrows(TransactionInvalidException.class,
+                () -> commonReversalService.reversalTransactionV2(INITIATIVE_ID, TRX_ID, MERCHANT_ID,
+                        "Bearer token", file, DOC_NUMBER, 150L));
+
+        assertEquals(ExceptionCode.PAYMENT_INVALID_REQUEST, exception.getCode());
+        assertEquals("Credit note file is mandatory for total reversal", exception.getMessage());
+        verifyNoInteractions(reversalPersistenceService, fileStorageClientMock);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", "  "})
+    void testReversalV2RejectsTotalWithoutDocumentNumber(String docNumber) {
+        Transaction transaction = createDummyTransaction(SyncTrxStatus.CAPTURED, MERCHANT_ID, POS_ID);
+        when(transactionRepositoryMock.findById(TRX_ID)).thenReturn(Optional.of(transaction));
+
+        TransactionInvalidException exception = assertThrows(TransactionInvalidException.class,
+                () -> commonReversalService.reversalTransactionV2(INITIATIVE_ID, TRX_ID, MERCHANT_ID,
+                        "Bearer token", creditNote(), docNumber, 150L));
+
+        assertEquals(ExceptionCode.PAYMENT_INVALID_REQUEST, exception.getCode());
+        assertEquals("Credit note document number is mandatory for total reversal", exception.getMessage());
+        verifyNoInteractions(reversalPersistenceService, fileStorageClientMock);
+    }
+
+    @Test
+    void testReversalV2AcceptsPartialWithCreditNoteAndWithoutDocumentNumber() {
+        Transaction transaction = createDummyTransaction(SyncTrxStatus.CAPTURED, MERCHANT_ID, POS_ID);
+        when(transactionRepositoryMock.findById(TRX_ID)).thenReturn(Optional.of(transaction));
+        mockInitiativeConfig(null, true, RewardValueType.PERCENTAGE, BigDecimal.valueOf(100));
+        when(reversalPersistenceService.persist(any())).thenReturn(1L);
+
+        assertEquals(1L, commonReversalService.reversalTransactionV2(INITIATIVE_ID, TRX_ID, MERCHANT_ID,
+                "Bearer token", creditNote(), null, 50L));
+        verify(reversalPersistenceService).persist(argThat(command -> command.creditNoteData() != null
+                && command.creditNoteData().getDocNumber() == null));
+    }
+
     @Test
     void testReversalV2RequiresExplicitTotalWhenAmountMatchesPreviousPartial() {
         Transaction transaction = createDummyTransaction(SyncTrxStatus.CAPTURED, MERCHANT_ID, POS_ID);
@@ -518,7 +566,7 @@ class CommonReversalServiceImplTest {
         mockInitiativeConfig(null, true, RewardValueType.PERCENTAGE, BigDecimal.valueOf(100));
         when(reversalPersistenceService.persist(any())).thenReturn(2L);
         assertEquals(2L, commonReversalService.reversalTransactionV2(INITIATIVE_ID, TRX_ID, MERCHANT_ID,
-                "Bearer token", null, null, 75L, ReversalType.TOTAL));
+                "Bearer token", creditNote(), DOC_NUMBER, 75L, ReversalType.TOTAL));
     }
 
     @ParameterizedTest

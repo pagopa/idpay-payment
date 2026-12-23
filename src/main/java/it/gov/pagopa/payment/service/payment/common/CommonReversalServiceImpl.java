@@ -185,6 +185,15 @@ public class CommonReversalServiceImpl {
                         "Partial reversal already performed; specify TOTAL to reverse the remaining reward");
             }
 
+            if (!isPartialReversal && (file == null || file.isEmpty())) {
+                throw new TransactionInvalidException(ExceptionCode.PAYMENT_INVALID_REQUEST,
+                        "Credit note file is mandatory for total reversal");
+            }
+            if (!isPartialReversal && (docNumber == null || docNumber.isBlank())) {
+                throw new TransactionInvalidException(ExceptionCode.PAYMENT_INVALID_REQUEST,
+                        "Credit note document number is mandatory for total reversal");
+            }
+
             BarcodeRewardPolicy policy = null;
             try {
                 policy = barcodeRewardPolicyRepository.getPublishedPolicy(transactionChecked.getInitiativeId());
