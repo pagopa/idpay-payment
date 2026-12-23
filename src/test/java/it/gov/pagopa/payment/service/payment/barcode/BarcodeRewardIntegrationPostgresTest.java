@@ -762,7 +762,7 @@ class BarcodeRewardIntegrationPostgresTest {
                 policy.productCapsCents(), maxAuthorizations, policy.organizationId()));
     }
 
-    private void assertRejectedAfterWaiting(Runnable winner, Callable<?> contender) throws Exception {
+    private void assertRejectedAfterWaiting(Runnable winner, Callable<?> contender) {
         var waiting = startWhileHoldingLocks(winner, contender);
         var failure = assertThrows(ExecutionException.class, () -> waiting.get(5, TimeUnit.SECONDS));
         assertInstanceOf(OperationNotAllowedException.class, failure.getCause());
