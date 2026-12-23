@@ -28,5 +28,6 @@ public class InitiativeConfig {
     private Integer authorizationExpirationMinutes;
     private String pdfVoucherTemplate;
     private String pdfLogoURL;
+    private InitiativeRewardRule rewardRule;
 
 }

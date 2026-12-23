@@ -56,6 +56,7 @@ public class RewardTransactionDTO {
     private String productType;
     private String familyId;
     private Long rewardCents;
+    private Long partialReversalAmountCents;
     private Long counterVersion;
     private Long transactionRevision;
     private Map<String, Reward> rewards;

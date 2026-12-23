@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -84,6 +85,19 @@ class BeneficiaryBudgetInitializationControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(budgets).initialize(new BeneficiaryBudgetKey("payment-demo", BeneficiaryType.PF, "user"), 0);
+    }
+
+    @Test
+    void forwardsOneShotEnrollmentTimestampFromInternalApi() throws Exception {
+        OffsetDateTime attempt = OffsetDateTime.parse("2026-12-01T10:00:00Z");
+        when(policies.getPublishedPolicy("payment-demo")).thenReturn(new BarcodeRewardPolicy(
+                new SnapshotId("payment-demo", PUBLISHED), BeneficiaryType.PF, LocalDate.MIN, LocalDate.MAX,
+                BigDecimal.TEN, null, 1L));
+        mockMvc.perform(request("""
+                {"initiativeId":"payment-demo","userId":"user","beneficiaryBudgetCents":42,
+                 "onboardingAttemptAt":"2026-12-01T10:00:00Z"}
+                """)).andExpect(status().isNoContent());
+        verify(budgets).initialize(new BeneficiaryBudgetKey("payment-demo", BeneficiaryType.PF, "user"), 42, attempt);
     }
 
     @Test

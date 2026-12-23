@@ -79,6 +79,7 @@ public class PointOfSaleTransactionMapper {
                 .trxCode(trx.getTrxCode())
                 .effectiveAmountCents(trx.getAmountCents())
                 .rewardAmountCents(rewardAmount)
+                .partialReversalAmountCents(trx.getPartialReversalAmountCents())
                 .authorizedAmountCents(authorizedAmount)
                 .trxDate(trx.getTrxDate().atZoneSameInstant(ZoneId.of("Europe/Rome")).toLocalDateTime())
                 .trxChargeDate(trx.getTrxChargeDate().atZoneSameInstant(ZoneId.of("Europe/Rome")).toLocalDateTime())

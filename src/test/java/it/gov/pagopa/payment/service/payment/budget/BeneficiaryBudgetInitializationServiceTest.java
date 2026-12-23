@@ -18,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE;
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST;
@@ -84,5 +85,15 @@ class BeneficiaryBudgetInitializationServiceTest {
         when(policies.getPublishedPolicy("initiative")).thenReturn(
                 new BarcodeRewardPolicy(new SnapshotId("initiative", PUBLISHED), type, LocalDate.MIN, LocalDate.MAX,
                         BigDecimal.TEN, null, null));
+    }
+
+    @Test
+    void forwardsEnrollmentTimestampOnlyForOneShotPolicy() {
+        when(policies.getPublishedPolicy("initiative")).thenReturn(new BarcodeRewardPolicy(
+                new SnapshotId("initiative", PUBLISHED), BeneficiaryType.PF, LocalDate.MIN, LocalDate.MAX,
+                BigDecimal.TEN, null, 1L));
+        OffsetDateTime attempt = OffsetDateTime.parse("2026-12-01T10:00:00Z");
+        service.initialize("initiative", "user", null, 42, attempt);
+        verify(budgets).initialize(new BeneficiaryBudgetKey("initiative", BeneficiaryType.PF, "user"), 42, attempt);
     }
 }

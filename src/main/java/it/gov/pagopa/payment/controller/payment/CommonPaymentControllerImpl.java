@@ -6,6 +6,7 @@ import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.dto.qrcode.SyncTrxStatusDTO;
 import it.gov.pagopa.payment.dto.qrcode.TransactionCreationRequest;
 import it.gov.pagopa.payment.dto.qrcode.TransactionResponse;
+import it.gov.pagopa.payment.enums.ReversalType;
 import it.gov.pagopa.payment.service.payment.common.*;
 import it.gov.pagopa.payment.service.payment.expired.QRCodeExpirationService;
 import it.gov.pagopa.payment.service.performancelogger.TransactionResponsePerfLoggerPayloadBuilder;
@@ -106,6 +107,33 @@ public class CommonPaymentControllerImpl implements CommonPaymentController {
         return ResponseEntity.noContent()
             .header(PaymentConstants.TRANSACTION_REVISION_HEADER, Long.toString(transactionRevision))
             .build();
+    }
+
+    @Override
+    @PerformanceLog(value = "REVERSAL_TRANSACTION")
+    public ResponseEntity<Void> reversalTransactionV2(
+            String initiativeId,
+            String transactionId,
+            String merchantId,
+            String authorization,
+            MultipartFile file,
+            String docNumber,
+            Long reversalAmountCents,
+            ReversalType reversalType) {
+
+        final String sanitizedMerchantId = Utilities.sanitizeString(merchantId);
+        final String sanitizedTrxCode = Utilities.sanitizeString(transactionId);
+        final String sanitizedInitiativeId = Utilities.sanitizeString(initiativeId);
+
+        log.info(
+                "[REVERSAL_TRANSACTION] The merchant {} is requesting a reversal for the transactionId {} and initiativeId {}",
+                sanitizedMerchantId, sanitizedTrxCode, sanitizedInitiativeId
+        );
+        long transactionRevision = commonReversalService.reversalTransactionV2(
+                initiativeId, transactionId, merchantId, authorization, file, docNumber, reversalAmountCents, reversalType);
+        return ResponseEntity.noContent()
+                .header(PaymentConstants.TRANSACTION_REVISION_HEADER, Long.toString(transactionRevision))
+                .build();
     }
 
     @Override

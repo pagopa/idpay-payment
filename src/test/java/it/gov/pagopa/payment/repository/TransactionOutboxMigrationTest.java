@@ -125,6 +125,54 @@ class TransactionOutboxMigrationTest {
     }
 
     @Test
+    void shouldEmitOnlyOneTotalReversalEventWithExplicitDestination() throws SQLException {
+        insertTransaction("trx-v2", 4);
+        try (Connection connection = connection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.execute("""
+                    SELECT set_config('idpay.reversal_metadata',
+                        '{"transactionId":"trx-v2","transactionRevision":5,"reversalAmountCents":4000,"reversalDestination":"CITIZEN"}', true)
+                    """);
+            statement.execute("""
+                    UPDATE %s.transaction SET status = 'REFUNDED', "rewardCents" = 0,
+                        "transactionRevision" = 5 WHERE id = 'trx-v2'
+                    """.formatted(SCHEMA));
+            connection.commit();
+        }
+        assertEquals(1, queryLong("""
+                SELECT count(*) FROM %s.transaction_outbox WHERE transaction_id = 'trx-v2'
+                    AND event_type = 'TRANSACTION_REFUNDED' AND transaction_revision = 5
+                """.formatted(SCHEMA)));
+        assertEquals("CITIZEN", queryString("""
+                SELECT payload ->> 'reversalDestination' FROM %s.transaction_outbox
+                    WHERE transaction_id = 'trx-v2' AND transaction_revision = 5
+                """.formatted(SCHEMA)));
+        assertEquals(4000L, queryLong("""
+                SELECT (payload ->> 'reversalAmountCents')::bigint FROM %s.transaction_outbox
+                    WHERE transaction_id = 'trx-v2' AND transaction_revision = 5
+                """.formatted(SCHEMA)));
+    }
+
+    @Test
+    void shouldPreserveRecordedPartialReversalAmountAcrossStatusChanges() throws SQLException {
+        insertTransaction("trx-partial", 4);
+        execute("""
+                UPDATE %s.transaction SET "partialReversalAmountCents" = 40,
+                    "rewardCents" = 60, "transactionRevision" = 5 WHERE id = 'trx-partial'
+                """.formatted(SCHEMA));
+        assertThrows(SQLException.class, () -> execute("""
+                UPDATE %s.transaction SET "partialReversalAmountCents" = 20 WHERE id = 'trx-partial'
+                """.formatted(SCHEMA)));
+        execute("""
+                UPDATE %s.transaction SET status = 'REFUNDED', "transactionRevision" = 6
+                    WHERE id = 'trx-partial'
+                """.formatted(SCHEMA));
+        assertEquals(40L, queryLong("""
+                SELECT "partialReversalAmountCents" FROM %s.transaction WHERE id = 'trx-partial'
+                """.formatted(SCHEMA)));
+    }
+
+    @Test
     void shouldRejectOutboxUpdates() throws SQLException {
         insertTransaction("trx-update", 1);
 

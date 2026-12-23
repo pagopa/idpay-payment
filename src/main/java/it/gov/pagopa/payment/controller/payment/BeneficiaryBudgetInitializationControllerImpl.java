@@ -30,7 +30,11 @@ public class BeneficiaryBudgetInitializationControllerImpl implements Beneficiar
             throw new ClientExceptionWithBody(HttpStatus.BAD_REQUEST, PAYMENT_INVALID_REQUEST,
                     "beneficiaryBudgetCents must be a nonnegative 64-bit integer");
         }
-        service.initialize(request.initiativeId(), request.userId(), request.familyId(), cents.longValue());
+        if (request.onboardingAttemptAt() == null) {
+            service.initialize(request.initiativeId(), request.userId(), request.familyId(), cents.longValue());
+        } else {
+            service.initialize(request.initiativeId(), request.userId(), request.familyId(), cents.longValue(), request.onboardingAttemptAt());
+        }
         return ResponseEntity.noContent().build();
     }
 

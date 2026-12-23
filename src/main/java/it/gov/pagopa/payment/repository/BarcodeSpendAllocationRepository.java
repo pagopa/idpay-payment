@@ -32,6 +32,30 @@ public class BarcodeSpendAllocationRepository {
     public record Allocation(BeneficiaryBudgetKey key, long allocatedCents, long amountDeltaCents) {}
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void reduceAllocation(String transactionId, Allocation expected, long spendCents, long transactionAmountCents) {
+        if (spendCents <= 0 || spendCents > expected.allocatedCents()
+                || transactionAmountCents < 0 || transactionAmountCents > expected.amountDeltaCents()) {
+            throw new IllegalArgumentException("Invalid barcode allocation reduction");
+        }
+        int updated = jdbc.sql("""
+                UPDATE "idpay-pagamenti".barcode_spend_allocation
+                SET allocated_cents = allocated_cents - :spend,
+                    amount_delta_cents = amount_delta_cents - :amount
+                WHERE transaction_id = :id AND allocated_cents = :expectedSpend
+                  AND amount_delta_cents = :expectedAmount
+                """)
+                .param("id", transactionId)
+                .param("spend", spendCents)
+                .param("amount", transactionAmountCents)
+                .param("expectedSpend", expected.allocatedCents())
+                .param("expectedAmount", expected.amountDeltaCents())
+                .update();
+        if (updated != 1) {
+            throw new IllegalStateException("Barcode allocation changed during reversal");
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void insert(String transactionId, BeneficiaryBudgetKey key, long allocatedCents,
                        long transactionAmountCents) {
         jdbc.sql("""

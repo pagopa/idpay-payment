@@ -3,11 +3,14 @@ package it.gov.pagopa.payment.controller.payment;
 import it.gov.pagopa.payment.dto.qrcode.SyncTrxStatusDTO;
 import it.gov.pagopa.payment.dto.qrcode.TransactionCreationRequest;
 import it.gov.pagopa.payment.dto.qrcode.TransactionResponse;
+import it.gov.pagopa.payment.enums.ReversalType;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+
+import static it.gov.pagopa.payment.constants.PaymentConstants.*;
 
 @RequestMapping("/idpay/payment")
 public interface CommonPaymentController {
@@ -50,6 +53,20 @@ public interface CommonPaymentController {
         @RequestHeader("Authorization") String authorization,
         @RequestPart("file") MultipartFile file,
         @RequestPart(value = "docNumber", required = false) String docNumber
+    );
+
+    @PostMapping(
+            value = "/initiatives/{initiativeId}/transactions/{transactionId}/reversal",
+            headers = API_VERSION_HEADER + "=" + REVERSAL_TRANSACTION_V2)
+    ResponseEntity<Void> reversalTransactionV2(
+            @PathVariable("initiativeId") String initiativeId,
+            @PathVariable("transactionId") String transactionId,
+            @RequestHeader("x-merchant-id") String merchantId,
+            @RequestHeader("Authorization") String authorization,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestPart(value = "docNumber", required = false) String docNumber,
+            @RequestParam("reversalAmountCents") Long reversalAmountCents,
+            @RequestParam(value = "reversalType", required = false) ReversalType reversalType
     );
 
     @PostMapping("/initiatives/{initiativeId}/transactions/{transactionId}/invoice")

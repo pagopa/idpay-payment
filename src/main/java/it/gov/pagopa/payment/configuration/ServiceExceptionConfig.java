@@ -26,6 +26,7 @@ public class ServiceExceptionConfig {
 
     // Conflict
     exceptionMap.put(BeneficiaryBudgetAmountConflictException.class, HttpStatus.CONFLICT);
+    exceptionMap.put(TransactionConflictException.class, HttpStatus.CONFLICT);
 
     // Forbidden
     exceptionMap.put(BudgetExhaustedException.class, HttpStatus.FORBIDDEN);

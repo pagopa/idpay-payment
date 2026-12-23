@@ -5,6 +5,7 @@ import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 
 import java.util.Optional;
+import java.time.OffsetDateTime;
 
 public interface BeneficiaryBudgetRepository {
 
@@ -22,6 +23,10 @@ public interface BeneficiaryBudgetRepository {
     BeneficiaryBudget releaseAllocation(BeneficiaryBudget locked, long spendCents,
                                         long transactionAmountCents);
 
+    /** Releases part of a recorded authorization without consuming or releasing a transaction count. */
+    BeneficiaryBudget releasePartialAllocation(BeneficiaryBudget locked, long spendCents,
+                                               long transactionAmountCents);
+
     /**
      * Inserts a new budget or accepts the same initial amount without modifying the existing budget.
      * Runs in a READ COMMITTED write transaction; any existing caller transaction must use
@@ -30,4 +35,9 @@ public interface BeneficiaryBudgetRepository {
      * @throws BeneficiaryBudgetAmountConflictException if an existing budget has a different initial amount
      */
     void initialize(BeneficiaryBudgetKey key, long initialAmountCents);
+
+    void initialize(BeneficiaryBudgetKey key, long initialAmountCents, OffsetDateTime onboardingAttemptAt);
+
+    /** Marks a fully reversed one-shot budget as closed until a new eligible enrollment. */
+    void closeForReinitialization(BeneficiaryBudget locked);
 }

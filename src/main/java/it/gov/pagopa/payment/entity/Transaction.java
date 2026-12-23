@@ -133,6 +133,9 @@ public class Transaction {
     @Column(name = "\"rewardCents\"")
     private Long rewardCents;
 
+    @Column(name = "\"partialReversalAmountCents\"")
+    private Long partialReversalAmountCents;
+
     @Column(name = "\"counterVersion\"")
     private Long counterVersion;
 

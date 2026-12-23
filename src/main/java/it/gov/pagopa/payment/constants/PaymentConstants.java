@@ -19,6 +19,7 @@ public class PaymentConstants {
   public static final String BARCODE_CREATION_V2 = "v2";
   public static final String BARCODE_RETRIEVE_V1 = "v1";
   public static final String BARCODE_RETRIEVE_V2 = "v2";
+  public static final String REVERSAL_TRANSACTION_V2 = "v2";
   public static final String PREVIEW_PAYMENT_V2 = "2";
   public static final String PREVIEW_PAYMENT_V3 = "3";
   public static final String REWARD_CALCULATOR_TRX_ALREADY_AUTHORIZED = "REWARD_CALCULATOR_TRX_ALREADY_AUTHORIZED";

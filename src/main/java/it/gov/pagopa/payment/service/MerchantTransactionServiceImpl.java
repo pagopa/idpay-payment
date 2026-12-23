@@ -192,7 +192,8 @@ public class MerchantTransactionServiceImpl implements MerchantTransactionServic
                 null,
                 null,
                 null,
-                transaction.getFranchiseName()
+                transaction.getFranchiseName(),
+                transaction.getPartialReversalAmountCents()
         );
     }
 
@@ -215,6 +216,7 @@ public class MerchantTransactionServiceImpl implements MerchantTransactionServic
                 .fiscalCode(Objects.requireNonNullElse(fiscalCode, MISSING_VALUE_PLACEHOLDER))
                 .effectiveAmountCents(transaction.getAmountCents())
                 .rewardAmountCents(rewardAmount)
+                .partialReversalAmountCents(transaction.getPartialReversalAmountCents())
                 .trxDate(trxDateTime.toLocalDateTime())
                 .elaborationDateTime(transaction.getElaborationDateTime())
                 .status(transaction.getStatus())

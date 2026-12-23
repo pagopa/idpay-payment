@@ -2,6 +2,10 @@ package it.gov.pagopa.payment.repository;
 
 import it.gov.pagopa.common.config.JsonConfig;
 import it.gov.pagopa.payment.connector.event.trx.RewardTransactionMapper;
+import it.gov.pagopa.payment.connector.event.trx.ReversalEventPayloadMapper;
+import it.gov.pagopa.payment.dto.Reward;
+import it.gov.pagopa.payment.enums.ReversalDestination;
+import it.gov.pagopa.payment.model.counters.RewardCounters;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.enums.TransactionEventType;
@@ -52,6 +56,8 @@ class InvoiceTransactionRepositoryImplTest {
 
     @jakarta.annotation.Resource
     private InvoiceTransactionRepository invoiceTransactionRepository;
+    @jakarta.annotation.Resource
+    private ReversalTransactionRepository reversalTransactionRepository;
 
     @jakarta.annotation.Resource
     private JdbcTemplate jdbcTemplate;
@@ -60,6 +66,33 @@ class InvoiceTransactionRepositoryImplTest {
     void cleanDatabase() {
         jdbcTemplate.update("DELETE FROM \"idpay-pagamenti\".transaction_outbox");
         jdbcTemplate.update("DELETE FROM \"idpay-pagamenti\".transaction");
+    }
+
+    @Test
+    void shouldPersistPartialAndSubsequentTotalWithoutCreditNote() {
+        insertTransaction("trx-reversal", SyncTrxStatus.CAPTURED, 0, "user-1");
+        jdbcTemplate.update("UPDATE \"idpay-pagamenti\".transaction SET \"rewardCents\" = 100 WHERE id = 'trx-reversal'");
+        Reward partialReward = new Reward("initiative-1", "organization", 60L);
+        partialReward.setCounters(RewardCounters.builder().version(1L).totalRewardCents(60L).build());
+        PartialReversalCommand partial = new PartialReversalCommand("trx-reversal", "initiative-1", "merchant-1",
+                SyncTrxStatus.CAPTURED, 0L, 100L, 40L, null, partialReward, LocalDateTime.now());
+
+        Transaction updated = reversalTransactionRepository.updatePartialReversalAndCreateEvent(partial);
+        assertEquals(40L, updated.getPartialReversalAmountCents());
+        assertEquals(60L, updated.getRewardCents());
+        assertNull(updated.getCreditNoteData());
+        assertEquals(1, eventCount("trx-reversal", 1L, "TRANSACTION_PARTIAL_REVERSAL"));
+        assertThrows(TransactionConflictException.class, () -> reversalTransactionRepository.updatePartialReversalAndCreateEvent(partial));
+
+        Reward totalReward = new Reward("initiative-1", "organization", 0L);
+        totalReward.setCounters(RewardCounters.builder().version(2L).totalRewardCents(0L).build());
+        Transaction refunded = reversalTransactionRepository.updateTotalReversalAndCreateEvent(new TotalReversalCommand(
+                "trx-reversal", "initiative-1", "merchant-1", SyncTrxStatus.CAPTURED, 1L, 60L,
+                ReversalDestination.CITIZEN, null, totalReward, LocalDateTime.now()));
+        assertEquals(SyncTrxStatus.REFUNDED, refunded.getStatus());
+        assertEquals(40L, refunded.getPartialReversalAmountCents());
+        assertEquals(0L, refunded.getRewardCents());
+        assertEquals(1, eventCount("trx-reversal", 2L, "TRANSACTION_REFUNDED"));
     }
 
     @Test
@@ -291,7 +324,8 @@ class InvoiceTransactionRepositoryImplTest {
     @Configuration
     @EnableTransactionManagement
     @EnableJpaRepositories(basePackageClasses = TransactionRepository.class)
-    @Import({InvoiceTransactionRepositoryImpl.class, RewardTransactionMapper.class, JsonConfig.class})
+    @Import({InvoiceTransactionRepositoryImpl.class, ReversalTransactionRepositoryImpl.class,
+            ReversalEventPayloadMapper.class, RewardTransactionMapper.class, JsonConfig.class})
     static class TestConfig {
 
         @Bean
