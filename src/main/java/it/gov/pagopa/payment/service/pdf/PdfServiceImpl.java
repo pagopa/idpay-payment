@@ -4,13 +4,8 @@ import com.itextpdf.barcodes.Barcode128;
 import com.itextpdf.html2pdf.ConverterProperties;
 import com.itextpdf.html2pdf.HtmlConverter;
 import com.itextpdf.kernel.colors.Color;
-import com.itextpdf.kernel.colors.DeviceGray;
-import com.itextpdf.kernel.colors.DeviceRgb;
 import com.itextpdf.kernel.font.PdfFont;
-import com.itextpdf.kernel.geom.PageSize;
 import com.itextpdf.kernel.pdf.PdfDocument;
-import com.itextpdf.kernel.pdf.PdfWriter;
-import com.itextpdf.layout.Document;
 import com.itextpdf.layout.borders.Border;
 import com.itextpdf.layout.element.*;
 import com.itextpdf.layout.properties.HorizontalAlignment;
@@ -83,6 +78,7 @@ public class PdfServiceImpl implements PdfService {
     private static final String LABEL_BARCODE = "Codice a barre";
     private static final String VOUCHER_TEMPLATE_BASE_PATH = "classpath:pdf/voucher/%s/";
     private static final String VOUCHER_TEMPLATE_FILE = "voucher.html";
+    private static final String PREAUTH_TEMPLATE_FILE = "preauth.html";
 
     public PdfServiceImpl(
             BarCodePaymentService barCodePaymentService,
@@ -200,7 +196,7 @@ public class PdfServiceImpl implements PdfService {
         LocalDate validUntil  = Utilities.getLocalDate(trx.getTrxEndDate());
         BigDecimal amount     = CommonUtilities.centsToEuro(trx.getVoucherAmountCents());
         String cf = getCf(userId, fiscalCode);
-        String codeImage = PdfUtils.generateBarcode128Base64(trx.getTrxCode());
+        String codeImage = PdfUtils.generateVoucherBarcode128Base64(trx.getTrxCode());
 
         return PdfTransactionData.builder()
                 .beneficiary(username)
@@ -249,112 +245,151 @@ public class PdfServiceImpl implements PdfService {
 
     @Override
     public ReportDTOWithTrxCode createPreauthPdf(String initiativeId, String transactionId) {
+
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        String trxCode;
-        try (PdfWriter writer = new PdfWriter(baos);
-             PdfDocument pdf = new PdfDocument(writer);
-             Document doc = new Document(pdf, PageSize.A4)) {
 
-            // Margini
-            doc.setMargins(36, 36, 48, 36);
+        try {
+            // Retrieve transaction data
+            PreauthPdfTransactionData transactionData = getPreauthPdfTransactionData(initiativeId, transactionId);
 
-            // Font (con fallback gestito in PdfUtils)
-            PdfFont regular = PdfUtils.loadPdfFont(font, false, resourceLoader);
-            PdfFont bold = PdfUtils.loadPdfFont(font, true, resourceLoader);
+            // Retrieve template
+            InitiativeData initiativeData = getInitiativeData(initiativeId);
+            String voucherTemplateName = initiativeData.getVoucherTemplateName();
 
-            // Palette
-            Color textPrimary   = new DeviceRgb(33, 37, 41);
-            Color textSecondary = new DeviceGray(0.35f);
+            String templatePath = String.format(VOUCHER_TEMPLATE_BASE_PATH, voucherTemplateName) + PREAUTH_TEMPLATE_FILE;
+            Resource templateResource = resourceLoader.getResource(templatePath);
+            if (!templateResource.exists()) {
+                log.error("Preauth template preauth.html not found at path {} for initiativeId={}, transactionId={}",
+                        templatePath,
+                        Utilities.sanitizeString(initiativeId),
+                        Utilities.sanitizeString(transactionId));
 
-            Color textNote = new DeviceRgb(85, 92, 112);
-            Color brandBlue     = new DeviceRgb(0, 92, 230);
-
-            // Header + separatore
-            doc.add(buildHeader(regular, bold, textPrimary));
-
-            // Dati transazione
-            Optional<Transaction> optionalTransaction = transactionRepository.findById(transactionId);
-            Transaction transaction;
-
-            // Controllo presenza transazione
-            if (optionalTransaction.isEmpty()) {
-                throw new TransactionNotFoundOrExpiredException("Cannot find transaction with transactionId [%s]".formatted(transactionId));
+                throw new PdfGenerationException("Preauth template preauth.html not found at path %s"
+                        .formatted(templatePath), true, null);
             }
 
-            transaction = optionalTransaction.get();
+            Map<String, Object> model = new HashMap<>();
+            model.put("transaction", transactionData);
+            model.put("initiative", initiativeData);
 
-            if (!Objects.equals(transaction.getInitiativeId(), initiativeId)) {
-                throw new InitiativeNotfoundException(
-                        "The initiative with id [%s] associated to the transaction is not equal to the initiative with id [%s]"
-                                .formatted(transaction.getInitiativeId(), initiativeId));
-            }
+            // Rendering template HTML
+            Template template = freemarkerConfiguration.getTemplate(String.format("voucher/%s/" + PREAUTH_TEMPLATE_FILE, voucherTemplateName));
+            StringWriter htmlWriter = new StringWriter();
 
-            LocalDate createdDate = Utilities.getLocalDate(transaction.getTrxDate());
-            BigDecimal discount     = CommonUtilities.centsToEuro(transaction.getRewardCents());
-            BigDecimal total     = CommonUtilities.centsToEuro(transaction.getEffectiveAmountCents());
+            template.process(model, htmlWriter);
+            String html = htmlWriter.toString();
 
-            BigDecimal residualAmount     = total.subtract(discount);
+            // Base URI per risorse template
+            String baseUri = resourceLoader
+                    .getResource(String.format(VOUCHER_TEMPLATE_BASE_PATH, voucherTemplateName))
+                    .getURL()
+                    .toExternalForm();
 
-            String prodotto = transaction.getAdditionalProperties().get("productName");
-            String codiceProdotto = transaction.getAdditionalProperties().get("productGtin");
-            trxCode = transaction.getTrxCode();
-            String fiscalCode = decryptRestConnector.getPiiByToken(transaction.getUserId()).getPii();
+            ConverterProperties converterProperties = new ConverterProperties();
+            converterProperties.setBaseUri(baseUri);
 
-            doc.add(buildDiscountRow(pdf, discount, regular, bold, textPrimary, textSecondary));
+            // HTML -> PDF
+            HtmlConverter.convertToPdf(html, baos, converterProperties);
 
-            Table cfAndDiscountBarcodeTable = new Table(UnitValue.createPercentArray(new float[]{1, 1}))
-                    .useAllAvailableWidth();
+            return ReportDTOWithTrxCode.builder()
+                    .data(Base64.getEncoder().encodeToString(baos.toByteArray()))
+                    .trxCode(transactionData.getTrxCode())
+                    .build();
 
-            // Left
-            cfAndDiscountBarcodeTable.addCell(buildBarcodeCell(pdf, fiscalCode,
-                    "Codice Fiscale del beneficiario", regular, textSecondary));
-            // Right
-            cfAndDiscountBarcodeTable.addCell(buildBarcodeCell(pdf, trxCode,
-                    "Codice sconto", regular, textSecondary));
-
-            doc.add(cfAndDiscountBarcodeTable);
-
-            doc.add(PdfUtils.newSolidSeparator(0.8f, new DeviceGray(0.85f))
-                    .setMarginTop(6).setMarginBottom(18));
-
-            Table t = new Table(UnitValue.createPercentArray(new float[]{1, 1})).useAllAvailableWidth();
-
-            Cell leftCell = buildProductDetailsLeftCell(prodotto, createdDate, codiceProdotto, regular, bold, textPrimary, textSecondary);
-            Cell rightCell = buildProductDetailsRightCell(pdf, total, residualAmount, regular, bold, textPrimary, textSecondary);
-
-            t.addCell(leftCell);
-            t.addCell(rightCell);
-
-            doc.add(t.setMarginBottom(2));
-
-            doc.add(new Paragraph().setHeight(10));
-            doc.add(buildNotes(transaction.getId(), regular, textNote));
-
-            doc.add(new Paragraph().setHeight(40));
-            doc.add(buildPoweredByPari(regular, brandBlue));
-            doc.add(buildFooter(bold, regular, textSecondary));
-
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | TemplateException | RuntimeException e) {
 
             if (e instanceof TransactionNotFoundOrExpiredException || e instanceof InitiativeNotfoundException) {
 
-                log.error("Errore durante la generazione del PDF (trxId={})",
-                        Utilities.sanitizeString(transactionId), e);
+                log.error("Error while generating PDF HTML (initiativeId={}, transactionId={})",
+                        Utilities.sanitizeString(initiativeId),
+                        Utilities.sanitizeString(transactionId),
+                        e
+                );
                 try {
                     throw e;
-                } catch (IOException _) {
-                    throw new PdfGenerationException("Errore durante la generazione del PDF",true, e);
+                } catch (IOException | TemplateException _) {
+                    throw new PdfGenerationException("Error while generating PDF HTML", true, e);
                 }
             }
 
-            log.error("Errore durante la generazione del PDF (trxId={})",
-                    Utilities.sanitizeString(transactionId), e);
-            throw new PdfGenerationException("Errore durante la generazione del PDF",true, e);
+            log.error("Error while generating PDF HTML (initiativeId={}, transactionId={})",
+                    Utilities.sanitizeString(initiativeId),
+                    Utilities.sanitizeString(transactionId),
+                    e
+            );
+            throw new PdfGenerationException("Error while generating PDF HTML", true, e);
         }
-        return ReportDTOWithTrxCode.builder()
-                .data(Base64.getEncoder().encodeToString(baos.toByteArray()))
-                .trxCode(trxCode)
-                .build();
+    }
+
+    private PreauthPdfTransactionData getPreauthPdfTransactionData(String initiativeId, String transactionId) {
+        Optional<Transaction> optionalTransaction = transactionRepository.findById(transactionId);
+
+        // Controllo presenza transazione
+        if (optionalTransaction.isEmpty()) {
+            throw new TransactionNotFoundOrExpiredException("Cannot find transaction with transactionId [%s]".formatted(transactionId));
+        }
+        Transaction transaction = optionalTransaction.get();
+
+        // Controllo coerenza initiativeId
+        if (!Objects.equals(transaction.getInitiativeId(), initiativeId)) {
+            throw new InitiativeNotfoundException(
+                    "The initiative with id [%s] associated to the transaction is not equal to the initiative with id [%s]"
+                            .formatted(transaction.getInitiativeId(), initiativeId));
+        }
+
+        // Recupero dati comuni transazione
+        LocalDate createdDate = Utilities.getLocalDate(transaction.getTrxDate());
+        String fiscalCode = decryptRestConnector.getPiiByToken(transaction.getUserId()).getPii();
+
+        // Campi importo
+        BigDecimal discount = CommonUtilities.centsToEuro(transaction.getRewardCents());
+        BigDecimal total = CommonUtilities.centsToEuro(transaction.getEffectiveAmountCents());
+        BigDecimal residualAmount = total.subtract(discount);
+
+        /*
+            Campi barcode
+                - discountBarcodeImage: "#.##" da commit 14/11/2025
+                - totalBarcodeImage: "#,##" da commit 29/10/2025
+                - residualAmountBarcodeImage: "#,##" da commit 29/10/2025
+         */
+        String discountBarcodeImage = PdfUtils.generatePreauthBarcode128Base64(String.valueOf(discount));
+        String totalBarcodeImage = PdfUtils.generatePreauthBarcode128Base64(String.valueOf(total).replace(".", ","));
+        String residualAmountBarcodeImage = PdfUtils.generatePreauthBarcode128Base64(String.valueOf(residualAmount).replace(".", ","));
+        String fiscalCodeBarcodeImage = PdfUtils.generatePreauthBarcode128Base64(fiscalCode);
+        String trxCodeBarcodeImage = PdfUtils.generatePreauthBarcode128Base64(transaction.getTrxCode());
+
+        PreauthPdfTransactionData.PreauthPdfTransactionDataBuilder dataBuilder = PreauthPdfTransactionData.builder()
+                .createdDate(PdfUtils.formatDateIt(createdDate))
+                .discount(PdfUtils.formatCurrencyIt(discount))
+                .discountBarcodeImage(discountBarcodeImage)
+                .fiscalCode(fiscalCode)
+                .fiscalCodeBarcodeImage(fiscalCodeBarcodeImage)
+                .residualAmount(PdfUtils.formatCurrencyIt(residualAmount))
+                .residualAmountBarcodeImage(residualAmountBarcodeImage)
+                .total(PdfUtils.formatCurrencyIt(total))
+                .totalBarcodeImage(totalBarcodeImage)
+                .transactionId(transactionId)
+                .trxCode(transaction.getTrxCode())
+                .trxCodeBarcodeImage(trxCodeBarcodeImage)
+                .initiativeName(transaction.getInitiativeName());
+
+        /*
+            Campi aggiuntivi per le iniziative
+                - productName: nome prodotto
+                    - BEL25, DEC26
+                - productGtin: codice GTIN prodotto
+                    - BEL25, DEC26
+         */
+        if (transaction.getAdditionalProperties() != null && !transaction.getAdditionalProperties().isEmpty()) {
+            String productName = transaction.getAdditionalProperties().get("productName");
+            String productGtin = transaction.getAdditionalProperties().get("productGtin");
+
+            dataBuilder
+                    .productName(productName)
+                    .productGtin(productGtin);
+        }
+
+        return dataBuilder.build();
     }
 
     /**
@@ -613,6 +648,26 @@ public class PdfServiceImpl implements PdfService {
         private String trxCode;
         private String codeImage;
         private String initiativeName;
+    }
+
+    @Data
+    @Builder
+    public static class PreauthPdfTransactionData {
+        private String createdDate; // Data di emissione
+        private String discount; // Importo sconto (#,cc €)
+        private String discountBarcodeImage; // Codice a barre importo sconto
+        private String fiscalCode; // Codice fiscale beneficiario
+        private String fiscalCodeBarcodeImage; // Codice a barre codice fiscale
+        private String residualAmount; // Spesa finale (#,cc €)
+        private String residualAmountBarcodeImage; // Codice a barre spesa finale
+        private String total; // Importo da scontare (#,cc €)
+        private String totalBarcodeImage; // Codice a barre importo da scontare
+        private String transactionId; // Identificativo transazione
+        private String trxCode; // Codice sconto (voucher)
+        private String trxCodeBarcodeImage; // Codice a barre codice sconto (voucher)
+        private String initiativeName; // Nome iniziativa
+        private String productName; // Nome prodotto
+        private String productGtin; // Codice GTIN prodotto
     }
 
     @Data

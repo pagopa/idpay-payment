@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Preautorizzazione transazione</title>
+
+    <style>
+        @page {
+            size: A4 portrait;
+            margin: 36pt 36pt 48pt 36pt;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Helvetica, Arial, sans-serif;
+            color: rgb(33, 37, 41);
+        }
+
+        .header {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 6pt;
+        }
+
+        .header td {
+            border: none;
+            padding: 0;
+            height: 45pt;
+            vertical-align: middle;
+        }
+
+        .header-logo {
+            width: 9.17%;
+        }
+
+        .header-logo img {
+            display: block;
+            max-width: 45pt;
+            max-height: 45pt;
+        }
+
+        .header-text {
+            width: 90.83%;
+            padding-left: 6pt;
+        }
+
+        .header-title {
+            margin: 0 0 2pt 0;
+            font-size: 12pt;
+            line-height: 14pt;
+            font-weight: bold;
+        }
+
+        .header-subtitle {
+            margin: 0;
+            font-size: 10pt;
+            line-height: 12pt;
+        }
+
+        .discount-table,
+        .barcode-table,
+        .details-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .discount-table td,
+        .barcode-table td,
+        .details-table td {
+            width: 50%;
+            border: none;
+            padding: 2pt;
+            vertical-align: top;
+        }
+
+        .discount-table {
+            margin-top: 28pt;
+            margin-bottom: 6pt;
+        }
+
+        .discount-table .barcode-label {
+            margin-top: 12pt;
+        }
+
+        .amount {
+            margin: -3pt 0 6pt 0;
+            font-size: 20pt;
+            line-height: 27pt;
+            font-weight: bold;
+        }
+
+        .barcode-label {
+            margin: 5pt 0 6pt 0;
+            font-size: 8pt;
+            line-height: 10.8pt;
+            color: rgb(89, 89, 89);
+        }
+
+        .barcode-image {
+            display: block;
+            margin-top: 2pt;
+            width: auto;
+            height: 25.5pt;
+        }
+
+        .barcode-code {
+            margin: 4pt 0;
+            font-size: 12pt;
+            line-height: 16.2pt;
+            color: #000000;
+        }
+
+        .barcode-table {
+            margin-top: 23pt;
+            margin-bottom: 0;
+        }
+
+        .separator {
+            width: 100%;
+            height: 0.8pt;
+            margin: 6pt 0 18pt 0;
+            border-top: 0.2pt solid #d9d9d9;
+        }
+
+        .details-table {
+            margin-bottom: 2pt;
+        }
+
+        .details-table .barcode-label {
+            margin-top: 10pt;
+        }
+
+        .details-title {
+            margin: 4pt 0 10pt 0;
+            font-size: 11pt;
+            line-height: 14.85pt;
+            font-weight: bold;
+        }
+
+        .label {
+            margin: 4pt 0 2pt 0;
+            font-size: 9pt;
+            line-height: 12.15pt;
+            color: rgb(89, 89, 89);
+        }
+
+        .value {
+            margin: 4pt 0 14pt 0;
+            font-size: 12pt;
+            line-height: 16.2pt;
+            font-weight: bold;
+            color: #000000;
+        }
+
+        .value-amount {
+            margin: -5pt 0;
+            font-size: 20pt;
+            line-height: 27pt;
+            font-weight: bold;
+        }
+
+        .amount-block {
+            margin-bottom: 18pt;
+        }
+
+        .notes {
+            margin-top: 22pt;
+            padding: 2pt;
+            font-size: 8pt;
+            line-height: 10.8pt;
+            color: rgb(85, 92, 112);
+        }
+
+        .notes p {
+            margin: 4pt 0 2pt 0;
+        }
+
+        .powered-by-pari {
+            margin-top: 76pt;
+            text-align: center;
+        }
+
+        .powered-by-table {
+            margin-left: auto;
+            margin-right: auto;
+            border-collapse: collapse;
+        }
+
+        .powered-by-table td {
+            border: none;
+            padding: 0;
+            vertical-align: middle;
+        }
+
+        .powered-by-text {
+            padding-right: 8pt !important;
+            font-size: 10pt;
+            line-height: 12pt;
+            text-align: right;
+            color: #000000;
+        }
+
+        .powered-by-logo {
+            text-align: left;
+        }
+
+        .powered-by-logo img {
+            display: block;
+            max-width: 80pt;
+            max-height: 20pt;
+        }
+
+        .footer {
+            width: 100%;
+            margin: 24pt 0 0 0;
+            font-size: 9pt;
+            line-height: 12.15pt;
+            color: rgb(89, 89, 89);
+            text-align: center;
+        }
+
+        .footer strong {
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+<table class="header" role="presentation">
+    <tr>
+        <#if initiative.logoImage?? && initiative.logoImage?has_content>
+        <td class="header-logo">
+            <img src="${initiative.logoImage}" alt="Logo iniziativa"/>
+        </td>
+    </#if>
+    <td class="header-text">
+        <div class="header-title">${transaction.initiativeName?upper_case}</div>
+        <div class="header-subtitle">Preautorizzazione transazione</div>
+    </td>
+    </tr>
+</table>
+
+<table class="discount-table" role="presentation">
+    <tr>
+        <td></td>
+        <td>
+            <div class="label">Sconto</div>
+            <div class="amount">${transaction.discount}</div>
+            <div class="barcode-label">Codice a barre</div>
+            <#if transaction.discountBarcodeImage?? && transaction.discountBarcodeImage?has_content>
+            <img class="barcode-image"
+                 src="${transaction.discountBarcodeImage}"
+                 alt="Codice a barre dello sconto"/>
+        </#if>
+        </td>
+    </tr>
+</table>
+
+<table class="barcode-table" role="presentation">
+    <tr>
+        <td>
+            <div class="label">Codice Fiscale del beneficiario</div>
+            <#if transaction.fiscalCodeBarcodeImage?? && transaction.fiscalCodeBarcodeImage?has_content>
+            <img class="barcode-image"
+                 src="${transaction.fiscalCodeBarcodeImage}"
+                 alt="Codice a barre del codice fiscale"/>
+        </#if>
+        <div class="barcode-code">${transaction.fiscalCode}</div>
+        </td>
+        <td>
+            <div class="label">Codice sconto</div>
+            <#if transaction.trxCodeBarcodeImage?? && transaction.trxCodeBarcodeImage?has_content>
+            <img class="barcode-image"
+                 src="${transaction.trxCodeBarcodeImage}"
+                 alt="Codice a barre del codice sconto"/>
+        </#if>
+        <div class="barcode-code">${transaction.trxCode?upper_case}</div>
+        </td>
+    </tr>
+</table>
+
+<div class="separator"></div>
+
+<table class="details-table" role="presentation">
+    <tr>
+        <td colspan="2">
+            <div class="details-title">COSA STAI ACQUISTANDO</div>
+        </td>
+    </tr>
+    <tr>
+        <td>
+            <div class="label">Data di emissione</div>
+            <div class="value">${transaction.createdDate}</div>
+        </td>
+        <td>
+            <div class="amount-block">
+                <div class="label">Importo da scontare</div>
+                <div class="value-amount">${transaction.total}</div>
+                <div class="barcode-label">Codice a barre</div>
+                <#if transaction.totalBarcodeImage?? && transaction.totalBarcodeImage?has_content>
+                <img class="barcode-image"
+                     src="${transaction.totalBarcodeImage}"
+                     alt="Codice a barre dell'importo"/>
+            </#if>
+            </div>
+
+            <div>
+                <div class="label">Spesa finale</div>
+                <div class="value-amount">${transaction.residualAmount}</div>
+                <div class="barcode-label">Codice a barre</div>
+                <#if transaction.residualAmountBarcodeImage?? && transaction.residualAmountBarcodeImage?has_content>
+                <img class="barcode-image"
+                     src="${transaction.residualAmountBarcodeImage}"
+                     alt="Codice a barre della spesa finale"/>
+            </#if>
+            </div>
+        </td>
+    </tr>
+</table>
+
+<div class="notes">
+    <p>Note:</p>
+    <p>ID transazione: ${transaction.transactionId}</p>
+</div>
+
+<div class="powered-by-pari">
+    <table class="powered-by-table" role="presentation">
+        <tr>
+            <td class="powered-by-text">Il ${transaction.initiativeName?capitalize} è realizzato tramite</td>
+            <td class="powered-by-logo">
+                <img src="../../pari/icons/logo_pari.png" alt="PARI"/>
+            </td>
+        </tr>
+    </table>
+</div>
+
+<#include "../../pari/footer.html"/>
+</body>
+</html>
