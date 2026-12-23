@@ -57,17 +57,17 @@ public class PointOfSaleTransactionControllerImpl implements PointOfSaleTransact
             validateTransactionsVersion(apiVersion, PaymentConstants.POINT_OF_SALE_TRANSACTIONS_V1);
         }
 
-        return getPointOfSaleTransactions(
+        TrxFiltersDTO filters = buildSanitizedFilters(
                 merchantId,
-                tokenPointOfSaleId,
                 initiativeId,
                 pointOfSaleId,
-                fiscalCode,
-                status,
                 productGtin,
-                trxCode,
-                pageable,
-                TrxFiltersDTO.REWARDED_ALLOWED_STATUSES);
+                fiscalCode,
+                resolveStatuses(status, TrxFiltersDTO.REWARDED_ALLOWED_STATUSES),
+                trxCode
+        );
+
+        return executeGetTransactions(filters, tokenPointOfSaleId, pageable);
     }
 
     @Override
@@ -86,17 +86,17 @@ public class PointOfSaleTransactionControllerImpl implements PointOfSaleTransact
 
         validateTransactionsVersion(apiVersion, PaymentConstants.POINT_OF_SALE_TRANSACTIONS_V2);
 
-        return getPointOfSaleTransactions(
+        TrxFiltersDTO filters = buildSanitizedFilters(
                 merchantId,
-                tokenPointOfSaleId,
                 initiativeId,
                 pointOfSaleId,
-                fiscalCode,
-                status,
                 productGtin,
-                trxCode,
-                pageable,
-                TrxFiltersDTO.POINT_OF_SALE_ALLOWED_STATUSES);
+                fiscalCode,
+                resolveStatuses(status, TrxFiltersDTO.POINT_OF_SALE_ALLOWED_STATUSES),
+                trxCode
+        );
+
+        return executeGetTransactions(filters, tokenPointOfSaleId, pageable);
     }
 
     private static void validateTransactionsVersion(String apiVersion, String supportedVersion) {
@@ -107,39 +107,14 @@ public class PointOfSaleTransactionControllerImpl implements PointOfSaleTransact
         }
     }
 
-    private PointOfSaleTransactionsListDTO getPointOfSaleTransactions(
-            String merchantId,
-            String tokenPointOfSaleId,
-            String initiativeId,
-            String pointOfSaleId,
-            String fiscalCode,
-            String status,
-            String productGtin,
-            String trxCode,
-            Pageable pageable,
-            List<String> allowedStatuses) {
-
+    private List<String> resolveStatuses(String status, List<String> allowedStatuses) {
         String sanitizedStatus = sanitize(status);
-        List<String> processedStatuses;
 
         if (StringUtils.hasText(sanitizedStatus) &&
                 allowedStatuses.contains(sanitizedStatus.toUpperCase())) {
-            processedStatuses = List.of(sanitizedStatus.toUpperCase());
-        } else {
-            processedStatuses = allowedStatuses;
+            return List.of(sanitizedStatus.toUpperCase());
         }
-
-        TrxFiltersDTO filters = buildSanitizedFilters(
-                merchantId,
-                initiativeId,
-                pointOfSaleId,
-                productGtin,
-                fiscalCode,
-                processedStatuses,
-                trxCode
-        );
-
-        return executeGetTransactions(filters, tokenPointOfSaleId, pageable);
+        return allowedStatuses;
     }
 
     @Override
