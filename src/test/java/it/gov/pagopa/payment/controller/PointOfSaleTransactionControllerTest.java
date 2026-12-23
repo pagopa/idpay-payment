@@ -64,33 +64,82 @@ class PointOfSaleTransactionControllerTest {
     private static final String TRX_CODE = "TRX_CODE";
 
     @ParameterizedTest
-    @NullSource
     @ValueSource(strings = {"REVOKED", "revoked"})
-    void getPointOfSaleTransactionsList_excludesRevokedTransactions(String statusFilter) throws Exception {
-        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.AUTHORIZED);
+    void getPointOfSaleTransactionsList_filtersByAnySupportedStatus(String statusFilter) throws Exception {
+        Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.REVOKED);
         when(pointOfSaleTransactionServiceMock.getPointOfSaleTransactions(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(trx)));
         when(pointOfSaleTransactionMapper.toPointOfSaleTransactionDTO(trx, FISCAL_CODE))
-                .thenReturn(PointOfSaleTransactionDTOFaker.mockInstance(1, SyncTrxStatus.AUTHORIZED));
+                .thenReturn(PointOfSaleTransactionDTOFaker.mockInstance(1, SyncTrxStatus.REVOKED));
 
         var request = get("/idpay/initiatives/{initiativeId}/point-of-sales/{pointOfSaleId}/transactions",
                 INITIATIVE_ID, POINT_OF_SALE_ID)
                 .header("x-merchant-id", MERCHANT_ID)
                 .header("x-point-of-sale-id", POINT_OF_SALE_ID)
-                .param("fiscalCode", FISCAL_CODE);
-        if (statusFilter != null) {
-            request.param("status", statusFilter);
-        }
+                .header("X-API-Version", "v2")
+                .param("fiscalCode", FISCAL_CODE)
+                .param("status", statusFilter);
 
         MvcResult result = mockMvc.perform(request).andExpect(status().isOk()).andReturn();
 
         ArgumentCaptor<TrxFiltersDTO> filtersCaptor = ArgumentCaptor.forClass(TrxFiltersDTO.class);
         verify(pointOfSaleTransactionServiceMock).getPointOfSaleTransactions(filtersCaptor.capture(), any());
-        Assertions.assertEquals(List.of("AUTHORIZED", "CAPTURED"), filtersCaptor.getValue().getStatuses());
-        Assertions.assertFalse(filtersCaptor.getValue().getStatuses().contains("REVOKED"));
+        Assertions.assertEquals(List.of("REVOKED"), filtersCaptor.getValue().getStatuses());
         PointOfSaleTransactionsListDTO response = objectMapper.readValue(
                 result.getResponse().getContentAsString(), PointOfSaleTransactionsListDTO.class);
-        Assertions.assertEquals("AUTHORIZED", response.getContent().getFirst().getStatus());
+        Assertions.assertEquals("REVOKED", response.getContent().getFirst().getStatus());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "v1")
+    void getPointOfSaleTransactionsList_withoutVersionOrV1IncludesOnlyInProgressStatuses(String apiVersion) throws Exception {
+        when(pointOfSaleTransactionServiceMock.getPointOfSaleTransactions(any(), any()))
+                .thenReturn(Page.empty());
+
+        var request = get("/idpay/initiatives/{initiativeId}/point-of-sales/{pointOfSaleId}/transactions",
+                INITIATIVE_ID, POINT_OF_SALE_ID)
+                .header("x-merchant-id", MERCHANT_ID)
+                .header("x-point-of-sale-id", POINT_OF_SALE_ID);
+        if (apiVersion != null) {
+            request.header("X-API-Version", apiVersion);
+        }
+        mockMvc.perform(request).andExpect(status().isOk());
+
+        ArgumentCaptor<TrxFiltersDTO> filtersCaptor = ArgumentCaptor.forClass(TrxFiltersDTO.class);
+        verify(pointOfSaleTransactionServiceMock).getPointOfSaleTransactions(filtersCaptor.capture(), any());
+        Assertions.assertEquals(List.of("AUTHORIZED", "CAPTURED"), filtersCaptor.getValue().getStatuses());
+    }
+
+    @Test
+    void getPointOfSaleTransactionsList_v2WithoutStatusIncludesAllTransactionStatuses() throws Exception {
+        when(pointOfSaleTransactionServiceMock.getPointOfSaleTransactions(any(), any()))
+                .thenReturn(Page.empty());
+
+        mockMvc.perform(
+                get("/idpay/initiatives/{initiativeId}/point-of-sales/{pointOfSaleId}/transactions",
+                        INITIATIVE_ID, POINT_OF_SALE_ID)
+                        .header("x-merchant-id", MERCHANT_ID)
+                        .header("x-point-of-sale-id", POINT_OF_SALE_ID)
+                        .header("X-API-Version", "v2")
+        ).andExpect(status().isOk());
+
+        ArgumentCaptor<TrxFiltersDTO> filtersCaptor = ArgumentCaptor.forClass(TrxFiltersDTO.class);
+        verify(pointOfSaleTransactionServiceMock).getPointOfSaleTransactions(filtersCaptor.capture(), any());
+        Assertions.assertEquals(
+                List.of("AUTHORIZED", "CAPTURED", "REWARDED", "CANCELLED", "REFUNDED", "INVOICED", "REVOKED"),
+                filtersCaptor.getValue().getStatuses());
+    }
+
+    @Test
+    void getPointOfSaleTransactionsList_rejectsUnsupportedApiVersion() throws Exception {
+        mockMvc.perform(
+                get("/idpay/initiatives/{initiativeId}/point-of-sales/{pointOfSaleId}/transactions",
+                        INITIATIVE_ID, POINT_OF_SALE_ID)
+                        .header("x-merchant-id", MERCHANT_ID)
+                        .header("x-point-of-sale-id", POINT_OF_SALE_ID)
+                        .header("X-API-Version", "v3")
+        ).andExpect(status().isBadRequest());
     }
 
     @Test

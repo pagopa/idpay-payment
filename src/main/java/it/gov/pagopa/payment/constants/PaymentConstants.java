@@ -14,6 +14,8 @@ public class PaymentConstants {
   public static final String MESSAGE_TOPIC = "MESSAGE_TOPIC";
   public static final String TRANSACTION_REVISION_HEADER = "X-Transaction-Revision";
   public static final String API_VERSION_HEADER = "X-API-Version";
+  public static final String POINT_OF_SALE_TRANSACTIONS_V1 = "v1";
+  public static final String POINT_OF_SALE_TRANSACTIONS_V2 = "v2";
   public static final String BARCODE_CREATION_V2 = "v2";
   public static final String BARCODE_RETRIEVE_V1 = "v1";
   public static final String BARCODE_RETRIEVE_V2 = "v2";
