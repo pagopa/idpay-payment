@@ -7,6 +7,7 @@ import lombok.Setter;
 import org.springframework.util.CollectionUtils;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 @Getter
 @Setter
@@ -21,6 +22,9 @@ public class TrxFiltersDTO {
     public static final List<String> REWARDED_ALLOWED_STATUSES = List.of(
             "AUTHORIZED", "CAPTURED"
     );
+
+    public static final List<String> POINT_OF_SALE_ALLOWED_STATUSES =
+            Stream.concat(REWARDED_ALLOWED_STATUSES.stream(), PROCESSED_ALLOWED_STATUSES.stream()).toList();
 
     private List<String> statuses;
     private String productGtin;
