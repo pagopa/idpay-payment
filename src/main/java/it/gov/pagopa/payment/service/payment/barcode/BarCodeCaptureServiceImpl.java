@@ -17,9 +17,6 @@ import it.gov.pagopa.payment.utils.Utilities;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -33,15 +30,21 @@ public class BarCodeCaptureServiceImpl implements BarCodeCaptureService {
     private final TransactionMapper mapper;
     private final AuditUtilities auditUtilities;
     private final MerchantConnector merchantConnector;
+    private final BarcodeBudgetService barcodeBudgetService;
+    private final BarcodeCaptureTransaction barcodeCapture;
 
     public BarCodeCaptureServiceImpl(TransactionRepository transactionRepository,
                                      TransactionMapper mapper,
                                      AuditUtilities auditUtilities,
-                                     MerchantConnector merchantConnector) {
+                                     MerchantConnector merchantConnector,
+                                     BarcodeBudgetService barcodeBudgetService,
+                                     BarcodeCaptureTransaction barcodeCapture) {
         this.transactionRepository = transactionRepository;
         this.mapper = mapper;
         this.auditUtilities = auditUtilities;
         this.merchantConnector = merchantConnector;
+        this.barcodeBudgetService = barcodeBudgetService;
+        this.barcodeCapture = barcodeCapture;
     }
 
     @Override
@@ -65,11 +68,6 @@ public class BarCodeCaptureServiceImpl implements BarCodeCaptureService {
             Transaction transaction = transactionRepository.findByTrxCodeAndStatusNot(normalizedTrxCode, SyncTrxStatus.CANCELLED)
                     .orElseThrow(() -> new TransactionNotFoundOrExpiredException("Cannot find transaction with transactionCode [%s]".formatted(trxCode)));
 
-            if(!transaction.getStatus().equals(SyncTrxStatus.AUTHORIZED)){
-                throw new OperationNotAllowedException(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
-                        "Cannot operate on transaction with transactionCode [%s] in status %s".formatted(trxCode,transaction.getStatus()));
-            }
-
             validateCaptureRequest(transaction, initiativeId, merchantId, pointOfSaleId, acquirerId);
 
             log.info("[CAPTURE_PAYMENT] Merchant/POS onboarding checks - merchantId={}, pointOfSaleId={}, initiativeId={}",
@@ -80,13 +78,10 @@ public class BarCodeCaptureServiceImpl implements BarCodeCaptureService {
             merchantConnector.getPointOfSale(merchantId, pointOfSaleId, initiativeId);
             log.info("[CAPTURE_PAYMENT] Checks Passed");
 
-            deleteUnusedVouchers(transaction);
-
-            transaction.setStatus(SyncTrxStatus.CAPTURED);
-            transaction.setElaborationDateTime(LocalDateTime.now(ZoneId.of("Europe/Rome")));
-            transaction.setUpdateDate(LocalDateTime.now(ZoneId.of("Europe/Rome")));
-            transaction.incrementTransactionRevision();
-            transactionRepository.save(transaction);
+            Long maxAuthorizations = barcodeBudgetService.requirePolicy(initiativeId).maxAuthorizations();
+            transaction = barcodeCapture.capturePayment(transaction.getId(), normalizedTrxCode,
+                    locked -> validateCaptureRequest(locked, initiativeId, merchantId, pointOfSaleId, acquirerId),
+                    maxAuthorizations);
 
             auditUtilities.logCapturePayment(transaction.getInitiativeId(), transaction.getId(), transaction.getTrxCode(), transaction.getUserId(), transaction.getRewardCents(), transaction.getRejectionReasons(), transaction.getMerchantId());
             log.info("[CAPTURE_PAYMENT] SUCCESS - trxId={}, trxCode={}, status={}",
@@ -101,6 +96,10 @@ public class BarCodeCaptureServiceImpl implements BarCodeCaptureService {
     }
 
     private void validateCaptureRequest(Transaction transaction, String initiativeId, String merchantId, String pointOfSaleId, String acquirerId) {
+        if (transaction.getStatus() != SyncTrxStatus.AUTHORIZED) {
+            throw new OperationNotAllowedException(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED,
+                    "Cannot operate on transaction with transactionCode [%s] in status %s".formatted(transaction.getTrxCode(), transaction.getStatus()));
+        }
         if (!Objects.equals(transaction.getInitiativeId(), initiativeId)) {
             throw new InitiativeNotfoundException(
                     "The initiative with id [%s] associated to the transaction is not equal to the initiative with id [%s]"
@@ -133,27 +132,4 @@ public class BarCodeCaptureServiceImpl implements BarCodeCaptureService {
             throw e;
         }
     }
-
-    private void deleteUnusedVouchers(Transaction trx) {
-        List<Transaction> otherTrxs = transactionRepository
-                .findByUserIdAndInitiativeIdAndStatusAndExtendedAuthorizationNot(
-                        trx.getUserId(),
-                        trx.getInitiativeId(),
-                        CREATED,
-                        trx.getExtendedAuthorization()
-                );
-
-        if (!otherTrxs.isEmpty()) {
-            transactionRepository.deleteAll(otherTrxs);
-            otherTrxs.forEach(otherTrx ->
-                    log.info("[CAPTURE_PAYMENT] Removed unused {} voucher (id={}) for user={} initiative={}",
-                            Boolean.TRUE.equals(otherTrx.getExtendedAuthorization()) ? "WEB" : "APP",
-                            otherTrx.getId(),
-                            trx.getUserId(),
-                            trx.getInitiativeId())
-            );
-        }
-    }
-
-
 }

@@ -22,6 +22,9 @@ public interface BeneficiaryBudgetRepository {
     BeneficiaryBudget releaseAllocation(BeneficiaryBudget locked, long spendCents,
                                         long transactionAmountCents);
 
+    /** Records captured spend and the unspent cents returned to the initiative, advancing the budget's version. */
+    BeneficiaryBudget applyCapture(BeneficiaryBudget locked, long capturedCents, long releasedCents);
+
     /**
      * Inserts a new budget or accepts the same initial amount without modifying the existing budget.
      * Runs in a READ COMMITTED write transaction; any existing caller transaction must use

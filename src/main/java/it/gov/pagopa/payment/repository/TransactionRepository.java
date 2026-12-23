@@ -5,6 +5,9 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -42,12 +45,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, String
             SyncTrxStatus status, Pageable pageable
     );
 
-    List<Transaction> findByUserIdAndInitiativeIdAndStatusAndExtendedAuthorizationNot(
-            String userId,
-            String initiativeId,
-            SyncTrxStatus status,
-            Boolean extendedAuthorization
-    );
+    /** Checks the status in the statement itself, so a voucher authorized in the meantime is kept. */
+    @Modifying
+    @Query("""
+            DELETE FROM Transaction t
+            WHERE t.userId = :userId
+              AND t.initiativeId = :initiativeId
+              AND t.status = it.gov.pagopa.payment.enums.SyncTrxStatus.CREATED
+              AND t.extendedAuthorization <> :extendedAuthorization
+            """)
+    int deleteCreatedVouchersOfOtherType(@Param("userId") String userId,
+                                         @Param("initiativeId") String initiativeId,
+                                         @Param("extendedAuthorization") Boolean extendedAuthorization);
 
     List<Transaction> findByStatusAndUpdateDateBefore(SyncTrxStatus status,
                                                       LocalDateTime threshold,

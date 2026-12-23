@@ -555,7 +555,8 @@ class BarcodeAuthorizationPostgresTest {
                           "providedRewardCents":200,"accruedRewardCents":20,"capped":true,"dailyCapped":false,
                           "weeklyCapped":false,"monthlyCapped":false,"yearlyCapped":false,"refund":false,
                           "completeRefund":false,"counters":{"initiativeBudgetCents":100,"totalRewardCents":100,
-                            "totalAmountCents":400,"trxNumber":2,"exhaustedBudget":true,"version":2}}}
+                            "totalAmountCents":400,"trxNumber":2,"exhaustedBudget":true,"version":2,
+                            "availableCents":0,"capturedCents":0,"releasedCents":0}}}
                     }'::jsonb
                     AND jsonb_exists_all(payload, ARRAY['eventId', 'occurredAt', 'trxDate', 'trxChargeDate', 'trxEndDate', 'updateDate'])
                     AND (payload->>'occurredAt')::timestamptz = occurred_at

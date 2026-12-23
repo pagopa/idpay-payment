@@ -137,7 +137,10 @@ class BarcodeAuthorizationTransaction {
                 .totalAmountCents(budget.totalAmountCents())
                 .trxNumber(budget.transactionCount())
                 .version(budget.budgetVersion())
-                .exhaustedBudget(budget.allocatedSpendCents() == budget.initialAmountCents())
+                .exhaustedBudget(budget.availableCents() == 0)
+                .availableCents(budget.availableCents())
+                .capturedCents(budget.capturedSpendCents())
+                .releasedCents(budget.releasedCents())
                 .build();
     }
 

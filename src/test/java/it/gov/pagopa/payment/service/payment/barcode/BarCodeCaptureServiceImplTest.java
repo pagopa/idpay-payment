@@ -7,7 +7,10 @@ import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
+import it.gov.pagopa.payment.exception.custom.PointOfSaleNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
+import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import org.junit.jupiter.api.Test;
@@ -16,12 +19,15 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Collections;
-import java.util.List;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,6 +41,10 @@ class BarCodeCaptureServiceImplTest {
     private AuditUtilities auditUtilitiesMock;
     @Mock
     private MerchantConnector merchantConnector;
+    @Mock
+    private BarcodeBudgetService barcodeBudgetServiceMock;
+    @Mock
+    private BarcodeCaptureTransaction barcodeCaptureMock;
     @InjectMocks
     private BarCodeCaptureServiceImpl barCodeCaptureService;
 
@@ -49,66 +59,39 @@ class BarCodeCaptureServiceImplTest {
 
     @Test
     void testCapturePayment_Success() {
-        // Given
         Transaction transaction = createDummyTransaction(SyncTrxStatus.AUTHORIZED);
-
-        Transaction unusedTrx = new Transaction();
-        unusedTrx.setId("UNUSED_TRX_ID");
-        unusedTrx.setExtendedAuthorization(true);
-
-        List<Transaction> unusedList = List.of(unusedTrx);
-
         TransactionBarCodeResponse expectedResponse = new TransactionBarCodeResponse();
-
         when(transactionRepositoryMock.findByTrxCodeAndStatusNot(LOWER_TRX_CODE, SyncTrxStatus.CANCELLED)).thenReturn(Optional.of(transaction));
-        when(transactionRepositoryMock.findByUserIdAndInitiativeIdAndStatusAndExtendedAuthorizationNot(
-                USER_ID, INITIATIVE_ID, SyncTrxStatus.CREATED, false
-        )).thenReturn(unusedList);
-        when(merchantConnector.merchantDetail(MERCHANT_ID, INITIATIVE_ID)).thenReturn(null);
-        when(merchantConnector.getPointOfSale(MERCHANT_ID, POS_ID, INITIATIVE_ID)).thenReturn(null);
+        when(barcodeBudgetServiceMock.requirePolicy(INITIATIVE_ID)).thenReturn(policy());
+        when(barcodeCaptureMock.capturePayment(eq(TRX_ID), eq(LOWER_TRX_CODE), any(), eq(1L))).thenReturn(transaction);
         when(transactionMapperMock.transactionBarCodeToTransactionResponse(transaction)).thenReturn(expectedResponse);
 
-        // When
         TransactionBarCodeResponse result = barCodeCaptureService.capturePayment(INITIATIVE_ID, TRX_CODE, MERCHANT_ID, POS_ID, ACQUIRER_ID);
 
-        // Then
-        assertNotNull(result);
-        assertEquals(expectedResponse, result);
-        assertEquals(SyncTrxStatus.CAPTURED, transaction.getStatus());
-        assertNotNull(transaction.getElaborationDateTime());
-        assertNotNull(transaction.getUpdateDate());
-
-        verify(transactionRepositoryMock, times(1)).findByTrxCodeAndStatusNot(LOWER_TRX_CODE, SyncTrxStatus.CANCELLED);
-        verify(transactionRepositoryMock, times(1)).deleteAll(unusedList);
-        verify(transactionRepositoryMock, times(1)).save(transaction);
-        verify(auditUtilitiesMock, times(1)).logCapturePayment(
+        assertSame(expectedResponse, result);
+        verify(merchantConnector).merchantDetail(MERCHANT_ID, INITIATIVE_ID);
+        verify(merchantConnector).getPointOfSale(MERCHANT_ID, POS_ID, INITIATIVE_ID);
+        verify(auditUtilitiesMock).logCapturePayment(
                 INITIATIVE_ID, TRX_ID, LOWER_TRX_CODE, USER_ID, 100L, null, MERCHANT_ID
         );
         verify(auditUtilitiesMock, never()).logErrorCapturePayment(any());
     }
 
     @Test
-    void testCapturePayment_Success_NoUnusedVouchers() {
-        // Given
+    void testCapturePayment_ContextIsCheckedAgainOnTheLockedPayment() {
         Transaction transaction = createDummyTransaction(SyncTrxStatus.AUTHORIZED);
-        TransactionBarCodeResponse expectedResponse = new TransactionBarCodeResponse();
-
         when(transactionRepositoryMock.findByTrxCodeAndStatusNot(LOWER_TRX_CODE, SyncTrxStatus.CANCELLED)).thenReturn(Optional.of(transaction));
-        when(transactionRepositoryMock.findByUserIdAndInitiativeIdAndStatusAndExtendedAuthorizationNot(
-                USER_ID, INITIATIVE_ID, SyncTrxStatus.CREATED, false
-        )).thenReturn(Collections.emptyList());
-        when(merchantConnector.merchantDetail(MERCHANT_ID, INITIATIVE_ID)).thenReturn(null);
-        when(merchantConnector.getPointOfSale(MERCHANT_ID, POS_ID, INITIATIVE_ID)).thenReturn(null);
-        when(transactionMapperMock.transactionBarCodeToTransactionResponse(transaction)).thenReturn(expectedResponse);
+        when(barcodeBudgetServiceMock.requirePolicy(INITIATIVE_ID)).thenReturn(policy());
+        Transaction locked = createDummyTransaction(SyncTrxStatus.AUTHORIZED);
+        locked.setPointOfSaleId("CHANGED_POS");
+        when(barcodeCaptureMock.capturePayment(eq(TRX_ID), eq(LOWER_TRX_CODE), any(), eq(1L))).thenAnswer(invocation -> {
+            invocation.<Consumer<Transaction>>getArgument(2).accept(locked);
+            return locked;
+        });
 
-        // When
-        TransactionBarCodeResponse result = barCodeCaptureService.capturePayment(INITIATIVE_ID, TRX_CODE, MERCHANT_ID, POS_ID, ACQUIRER_ID);
-
-        // Then
-        assertNotNull(result);
-        assertEquals(expectedResponse, result);
-        verify(transactionRepositoryMock, never()).deleteAll(anyList());
-        verify(transactionRepositoryMock, times(1)).save(transaction);
+        assertThrows(PointOfSaleNotAllowedException.class,
+                () -> barCodeCaptureService.capturePayment(INITIATIVE_ID, TRX_CODE, MERCHANT_ID, POS_ID, ACQUIRER_ID));
+        verify(auditUtilitiesMock).logErrorCapturePayment(TRX_CODE);
     }
 
     @Test
@@ -124,7 +107,7 @@ class BarCodeCaptureServiceImplTest {
 
         assertEquals("Cannot find transaction with transactionCode [%s]".formatted(TRX_CODE), exception.getMessage());
         verify(auditUtilitiesMock, times(1)).logErrorCapturePayment(TRX_CODE);
-        verify(transactionRepositoryMock, never()).save(any());
+        verifyNoInteractions(barcodeCaptureMock);
     }
 
     @Test
@@ -142,7 +125,7 @@ class BarCodeCaptureServiceImplTest {
         assertEquals(PaymentConstants.ExceptionCode.TRX_OPERATION_NOT_ALLOWED, exception.getCode());
         assertTrue(exception.getMessage().contains("Cannot operate on transaction with transactionCode"));
         verify(auditUtilitiesMock, times(1)).logErrorCapturePayment(TRX_CODE);
-        verify(transactionRepositoryMock, never()).save(any());
+        verifyNoInteractions(barcodeCaptureMock);
     }
 
     @Test
@@ -265,35 +248,9 @@ class BarCodeCaptureServiceImplTest {
         verify(auditUtilitiesMock, times(1)).logErrorCapturePayment(TRX_CODE);
     }
 
-    @Test
-    void testCapturePayment_DeleteUnusedVouchersWithExtendedAuthTrue() {
-        // Given
-        Transaction transaction = createDummyTransaction(SyncTrxStatus.AUTHORIZED);
-        transaction.setExtendedAuthorization(true);  // Set extended auth to true
-
-        Transaction unusedTrx = new Transaction();
-        unusedTrx.setId("UNUSED_TRX_ID");
-        unusedTrx.setExtendedAuthorization(false);
-
-        List<Transaction> unusedList = List.of(unusedTrx);
-
-        TransactionBarCodeResponse expectedResponse = new TransactionBarCodeResponse();
-
-        when(transactionRepositoryMock.findByTrxCodeAndStatusNot(LOWER_TRX_CODE, SyncTrxStatus.CANCELLED))
-                .thenReturn(Optional.of(transaction));
-        when(transactionRepositoryMock.findByUserIdAndInitiativeIdAndStatusAndExtendedAuthorizationNot(
-                USER_ID, INITIATIVE_ID, SyncTrxStatus.CREATED, true
-        )).thenReturn(unusedList);
-        when(merchantConnector.merchantDetail(MERCHANT_ID, INITIATIVE_ID)).thenReturn(null);
-        when(merchantConnector.getPointOfSale(MERCHANT_ID, POS_ID, INITIATIVE_ID)).thenReturn(null);
-        when(transactionMapperMock.transactionBarCodeToTransactionResponse(transaction)).thenReturn(expectedResponse);
-
-        // When
-        TransactionBarCodeResponse result = barCodeCaptureService.capturePayment(INITIATIVE_ID, TRX_CODE, MERCHANT_ID, POS_ID, ACQUIRER_ID);
-
-        // Then
-        assertNotNull(result);
-        verify(transactionRepositoryMock, times(1)).deleteAll(unusedList);
+    private static BarcodeRewardPolicy policy() {
+        return new BarcodeRewardPolicy(new BarcodeRewardPolicy.SnapshotId(INITIATIVE_ID, Instant.EPOCH),
+                BeneficiaryBudgetKey.BeneficiaryType.PF, LocalDate.MIN, LocalDate.MAX, BigDecimal.TEN, null, 1L);
     }
 
     private Transaction createDummyTransaction(SyncTrxStatus status) {
