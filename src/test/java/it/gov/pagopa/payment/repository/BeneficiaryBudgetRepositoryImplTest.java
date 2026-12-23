@@ -37,6 +37,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -104,6 +105,43 @@ class BeneficiaryBudgetRepositoryImplTest {
 
         assertThrows(BeneficiaryBudgetAmountConflictException.class, () -> repository.initialize(KEY, 501));
         assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
+    }
+
+    @Test
+    void partialThenTotalReversalRestoresSpendAndUpdatesCountCorrectly() {
+        repository.initialize(KEY, 50000);
+        transaction().executeWithoutResult(status -> {
+            BeneficiaryBudget initial = repository.findByKeyForUpdate(KEY).orElseThrow();
+            BeneficiaryBudget authorized = repository.applyAuthorization(initial, 10000, 10000);
+            BeneficiaryBudget partial = repository.releasePartialAllocation(authorized, 4000, 4000);
+            assertEquals(new BeneficiaryBudget(KEY, 50000, 6000, 1, 2, 6000), partial);
+            BeneficiaryBudget total = repository.releaseAllocation(partial, 6000, 6000);
+            assertEquals(new BeneficiaryBudget(KEY, 50000, 0, 0, 3, 0), total);
+        });
+        assertEquals(new BeneficiaryBudget(KEY, 50000, 0, 0, 3, 0), repository.findByKey(KEY).orElseThrow());
+    }
+
+    @Test
+    void reinitializesClosedOneShotBudgetOnlyForLaterEnrollmentAndKeepsVersionMonotonic() {
+        repository.initialize(KEY, 50000);
+        OffsetDateTime oldAttempt = jdbc.queryForObject("SELECT clock_timestamp() - interval '1 minute'", OffsetDateTime.class);
+        transaction().executeWithoutResult(status -> {
+            BeneficiaryBudget initial = repository.findByKeyForUpdate(KEY).orElseThrow();
+            BeneficiaryBudget authorized = repository.applyAuthorization(initial, 10000, 20000);
+            repository.closeForReinitialization(authorized);
+        });
+        repository.initialize(KEY, 50000, oldAttempt);
+        assertThrows(it.gov.pagopa.payment.exception.custom.TransactionConflictException.class,
+                () -> repository.initialize(KEY, 50000));
+        assertEquals(new BeneficiaryBudget(KEY, 50000, 10000, 1, 2, 20000), repository.findByKey(KEY).orElseThrow());
+
+        OffsetDateTime newAttempt = jdbc.queryForObject("SELECT clock_timestamp()", OffsetDateTime.class);
+        repository.initialize(KEY, 40000, newAttempt);
+        assertThrows(BeneficiaryBudgetAmountConflictException.class, () -> repository.initialize(KEY, 50000, oldAttempt));
+        assertEquals(new BeneficiaryBudget(KEY, 40000, 0, 0, 3, 0), repository.findByKey(KEY).orElseThrow());
+        transaction().executeWithoutResult(status -> repository.applyAuthorization(repository.findByKeyForUpdate(KEY).orElseThrow(), 5000, 5000));
+        repository.initialize(KEY, 40000, newAttempt);
+        assertEquals(new BeneficiaryBudget(KEY, 40000, 5000, 1, 4, 5000), repository.findByKey(KEY).orElseThrow());
     }
 
     @Test

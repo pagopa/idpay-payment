@@ -52,4 +52,5 @@ public class MerchantTransactionDTO {
     private List<ReasonDTO> rewardBatchRejectionReason;
     private ChecksErrorDTO checksError;
     private String franchiseName;
+    private Long partialReversalAmountCents;
 }

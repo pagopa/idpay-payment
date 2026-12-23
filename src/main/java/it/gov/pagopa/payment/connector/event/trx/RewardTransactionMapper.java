@@ -52,6 +52,7 @@ public class RewardTransactionMapper {
                 .productType(transaction.getProductType())
                 .familyId(transaction.getFamilyId())
                 .rewardCents(transaction.getRewardCents())
+                .partialReversalAmountCents(transaction.getPartialReversalAmountCents())
                 .counterVersion(transaction.getCounterVersion())
                 .transactionRevision(transaction.getTransactionRevision() == null ? 0L : transaction.getTransactionRevision())
                 .rewards(transaction.getRewards())

@@ -9,6 +9,7 @@ import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import java.time.OffsetDateTime;
 
 @Service
 @RequiredArgsConstructor
@@ -20,6 +21,14 @@ public class BeneficiaryBudgetInitializationServiceImpl implements BeneficiaryBu
     @Override
     @PerformanceLog("INITIALIZE_BENEFICIARY_BUDGET")
     public void initialize(String initiativeId, String userId, String familyId, long initialAmountCents) {
+        initialize(initiativeId, userId, familyId, initialAmountCents, null);
+    }
+
+    @Override
+    public void initialize(String initiativeId, String userId, String familyId, long initialAmountCents, OffsetDateTime onboardingAttemptAt) {
+        if (onboardingAttemptAt != null && onboardingAttemptAt.isAfter(OffsetDateTime.now())) {
+            throw new BeneficiaryBudgetInitializationInvalidException("onboardingAttemptAt cannot be in the future", null);
+        }
         BarcodeRewardPolicy policy;
         try {
             policy = policies.getPublishedPolicy(initiativeId);
@@ -32,6 +41,10 @@ public class BeneficiaryBudgetInitializationServiceImpl implements BeneficiaryBu
         } catch (IllegalArgumentException e) {
             throw new BeneficiaryBudgetInitializationInvalidException(e.getMessage(), e);
         }
-        budgets.initialize(key, initialAmountCents);
+        if (onboardingAttemptAt != null && Long.valueOf(1L).equals(policy.maxAuthorizations())) {
+            budgets.initialize(key, initialAmountCents, onboardingAttemptAt);
+        } else {
+            budgets.initialize(key, initialAmountCents);
+        }
     }
 }
