@@ -93,8 +93,11 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode.AMOUNT_NOT_VALID;
@@ -136,6 +139,7 @@ class BarcodeRewardIntegrationPostgresTest {
     @Autowired private BarcodeSpendAllocationRepository allocations;
     @Autowired private BarcodeAuthorizationTransaction authorization;
     @Autowired private BarcodeCancellationTransaction barcodeCancellation;
+    @Autowired private BarcodeCaptureTransaction barcodeCapture;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private EntityManager entityManager;
 
@@ -264,23 +268,161 @@ class BarcodeRewardIntegrationPostgresTest {
     }
 
     @Test
-    void captureKeepsTheOriginalAllocationAndExposesTheReservedAmountMismatch() throws Exception {
+    void captureKeepsTheRemainingBalanceWhenPurchasesAreUnlimited() throws Exception {
         var scenario = PolicyCase.INDIVIDUAL_CAP;
         publish(scenario);
         initializeBudget(scenario).andExpect(status().isNoContent());
         var barcode = issue(owned, scenario);
         authorize(owned, scenario, barcode);
         var allocation = allocation(barcode).orElseThrow();
+        var extended = issueExtended(owned, scenario, scenario.user(), null);
 
-        var captured = new BarCodeCaptureServiceImpl(payments, mapper, audit, merchant)
-                .capturePayment(scenario.id(), barcode.getTrxCode(), MERCHANT, POS, ACQUIRER);
+        var captured = capture(scenario, barcode);
 
         assertEquals(SyncTrxStatus.CAPTURED, captured.getStatus());
         assertEquals(allocation, allocation(barcode).orElseThrow());
-        assertBudget(scenario, 70, 1, 1, 200);
+        assertBudget(scenario, 70, 1, 2, 200, 70, 0);
         assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_AUTHORIZED", "TRANSACTION_CAPTURED"), eventTypes(barcode));
-        assertPayload(scenario, barcode, "CAPTURED", 2, 1, 70, 70, 1, 200, false);
+        assertPayload(scenario, barcode, "CAPTURED", 2, 2, 70, 70, 1, 200, false);
+        assertBalancePayload(scenario, barcode, 30, 70, 0);
+        assertTrue(payments.existsById(extended.getId()));
+        assertEquals(30, issue(owned, scenario, null).getVoucherAmountCents());
+
+        assertThrows(OperationNotAllowedException.class, () -> capture(scenario, barcode));
+        assertBudget(scenario, 70, 1, 2, 200, 70, 0);
         verifyNoInteractions(calculator, scheduler, notifier);
+    }
+
+    @Test
+    void singleUseCaptureReleasesTheRemainingBalanceAndDeletesOnlyUnusedVouchersOfTheOtherType() throws Exception {
+        var scenario = PolicyCase.COUNT_LIMIT;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        var sameType = issue(owned, scenario);
+        var otherType = issueExtended(owned, scenario, scenario.user(), null);
+        var otherUser = issueExtended(owned, scenario, ONBOARDED_USER, 50L);
+        authorize(owned, scenario, barcode);
+
+        capture(scenario, barcode);
+
+        assertBudget(scenario, 50, 1, 2, 200, 50, 50);
+        assertPayload(scenario, barcode, "CAPTURED", 2, 2, 50, 50, 1, 200, false);
+        assertBalancePayload(scenario, barcode, 0, 50, 50);
+        assertFalse(payments.existsById(otherType.getId()));
+        assertTrue(payments.existsById(sameType.getId()));
+        assertTrue(payments.existsById(otherUser.getId()));
+        assertThrows(BudgetExhaustedException.class, () -> issue(owned, scenario));
+        assertThrows(BudgetExhaustedException.class, () -> authorize(owned, scenario, sameType));
+    }
+
+    @Test
+    void limitedPurchasesReleaseTheBalanceOnlyWhenTheLastOneIsCaptured() throws Exception {
+        var scenario = PolicyCase.COUNT_LIMIT;
+        publish(scenario);
+        limitPurchases(scenario, 2);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var first = issue(owned, scenario, 20L);
+        var second = issue(owned, scenario, 20L);
+        authorize(owned, scenario, first);
+        authorize(owned, scenario, second);
+
+        capture(scenario, first);
+        assertBudget(scenario, 40, 2, 3, 400, 20, 0);
+        assertBalancePayload(scenario, first, 60, 20, 0);
+
+        capture(scenario, second);
+        assertBudget(scenario, 40, 2, 4, 400, 40, 60);
+        assertBalancePayload(scenario, second, 0, 40, 60);
+    }
+
+    @Test
+    void cancellingThePendingPurchaseKeepsTheBudgetOpenAfterACapture() throws Exception {
+        var scenario = PolicyCase.COUNT_LIMIT;
+        publish(scenario);
+        limitPurchases(scenario, 2);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var first = issue(owned, scenario, 20L);
+        var second = issue(owned, scenario, 20L);
+        authorize(owned, scenario, first);
+        authorize(owned, scenario, second);
+        capture(scenario, first);
+
+        cancel(owned, scenario, second);
+        // The CDC connector forwards only barcode cancellations by matching this payload text.
+        assertTrue(jdbc.queryForObject("SELECT payload::text FROM " + SCHEMA
+                + "transaction_outbox WHERE transaction_id = ? AND event_type = 'TRANSACTION_CANCELLED'",
+                String.class, second.getId()).contains("\"channel\": \"BARCODE\""));
+
+        assertBudget(scenario, 20, 1, 4, 200, 20, 0);
+        var next = issue(owned, scenario);
+        assertEquals(80, next.getVoucherAmountCents());
+        assertEquals(SyncTrxStatus.AUTHORIZED, authorize(owned, scenario, next).getStatus());
+    }
+
+    @Test
+    void captureFailsClosedWithoutPolicyOrAllocation() throws Exception {
+        var scenario = PolicyCase.INDIVIDUAL_CAP;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        authorize(owned, scenario, barcode);
+
+        when(policies.getPublishedPolicy(scenario.id())).thenThrow(new IllegalStateException("No published rule"));
+        assertPolicyUnavailable(() -> capture(scenario, barcode));
+        reset(policies);
+        publish(scenario);
+        jdbc.update("DELETE FROM " + SCHEMA + "barcode_spend_allocation");
+        assertCode("PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING", () -> capture(scenario, barcode));
+
+        assertEquals(SyncTrxStatus.AUTHORIZED, payments.findById(barcode.getId()).orElseThrow().getStatus());
+        assertBudget(scenario, 70, 1, 1, 200);
+    }
+
+    @Test
+    void captureWaitingForAConcurrentCancellationIsRejected() throws Exception {
+        var scenario = PolicyCase.INDIVIDUAL_CAP;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        authorize(owned, scenario, barcode);
+
+        assertRejectedAfterWaiting(() -> cancel(owned, scenario, barcode), () -> capture(scenario, barcode));
+
+        assertEquals(SyncTrxStatus.CANCELLED, payments.findById(barcode.getId()).orElseThrow().getStatus());
+        assertBudget(scenario, 0, 0, 2, 0);
+    }
+
+    @Test
+    void concurrentCapturesUpdateTheBudgetOnce() throws Exception {
+        var scenario = PolicyCase.INDIVIDUAL_CAP;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        authorize(owned, scenario, barcode);
+
+        assertRejectedAfterWaiting(() -> capture(scenario, barcode), () -> capture(scenario, barcode));
+
+        assertBudget(scenario, 70, 1, 2, 200, 70, 0);
+        assertEquals(List.of("TRANSACTION_CREATED", "TRANSACTION_AUTHORIZED", "TRANSACTION_CAPTURED"), eventTypes(barcode));
+    }
+
+    @Test
+    void singleUseCaptureKeepsAVoucherWhoseStatusChangesWhileItWaits() throws Exception {
+        var scenario = PolicyCase.COUNT_LIMIT;
+        publish(scenario);
+        initializeBudget(scenario).andExpect(status().isNoContent());
+        var barcode = issue(owned, scenario);
+        var otherType = issueExtended(owned, scenario, scenario.user(), null);
+        authorize(owned, scenario, barcode);
+
+        var capture = startWhileHoldingLocks(
+                () -> assertThrows(TransactionRejectedException.class, () -> authorize(owned, scenario, otherType)),
+                () -> capture(scenario, barcode));
+
+        assertEquals(SyncTrxStatus.CAPTURED, capture.get(5, TimeUnit.SECONDS).getStatus());
+        assertEquals(SyncTrxStatus.REJECTED, payments.findById(otherType.getId()).orElseThrow().getStatus());
+        assertBudget(scenario, 50, 1, 2, 200, 50, 50);
     }
 
     @Test
@@ -609,6 +751,55 @@ class BarcodeRewardIntegrationPostgresTest {
         commands.cancel.cancelTransaction(scenario.id(), barcode.getId(), MERCHANT, ACQUIRER, POS);
     }
 
+    private TransactionBarCodeResponse capture(PolicyCase scenario, TransactionBarCodeResponse barcode) {
+        return owned.capture.capturePayment(scenario.id(), barcode.getTrxCode(), MERCHANT, POS, ACQUIRER);
+    }
+
+    private void limitPurchases(PolicyCase scenario, long maxAuthorizations) {
+        var policy = policies.getPublishedPolicy(scenario.id());
+        when(policies.getPublishedPolicy(scenario.id())).thenReturn(new BarcodeRewardPolicy(policy.snapshotId(),
+                policy.beneficiaryType(), policy.startDate(), policy.endDate(), BigDecimal.valueOf(50),
+                policy.productCapsCents(), maxAuthorizations, policy.organizationId()));
+    }
+
+    private void assertRejectedAfterWaiting(Runnable winner, Callable<?> contender) throws Exception {
+        var waiting = startWhileHoldingLocks(winner, contender);
+        var failure = assertThrows(ExecutionException.class, () -> waiting.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(OperationNotAllowedException.class, failure.getCause());
+    }
+
+    /** Runs the holder in a transaction that commits only once the contender is blocked by its row locks. */
+    private <T> Future<T> startWhileHoldingLocks(Runnable holder, Callable<T> contender) {
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            return new TransactionTemplate(transactionManager).execute(ignored -> {
+                holder.run();
+                entityManager.flush();
+                int holderPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                var pending = executor.submit(contender);
+                await("contender is blocked by the holder's row locks")
+                        .pollInterval(Duration.ofMillis(20))
+                        .atMost(Duration.ofSeconds(5))
+                        .until(() -> Boolean.TRUE.equals(jdbc.queryForObject("""
+                                SELECT EXISTS (SELECT 1 FROM pg_locks
+                                WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid)))
+                                """, Boolean.class, holderPid)));
+                return pending;
+            });
+        }
+    }
+
+    private void assertBalancePayload(PolicyCase scenario, TransactionBarCodeResponse barcode,
+                                      long available, long captured, long released) {
+        assertEquals(List.of(available, captured, released), jdbc.queryForObject("""
+                SELECT payload#>'{rewards,%s,counters}' AS counters FROM %stransaction_outbox
+                WHERE transaction_id = ? AND event_type = 'TRANSACTION_CAPTURED'
+                """.formatted(scenario.id(), SCHEMA), (rs, row) -> {
+            var counters = JSON.readTree(rs.getString("counters"));
+            return List.of(counters.required("availableCents").asLong(), counters.required("capturedCents").asLong(),
+                    counters.required("releasedCents").asLong());
+        }, barcode.getId()));
+    }
+
     private Commands commands(BarcodeBudgetPolicyService policyService) {
         var preAuth = new CommonPreAuthServiceImpl(5, payments, calculator, audit, wallet);
         var common = new CommonAuthServiceImpl(payments, calculator, audit, wallet, preAuth, scheduler) {};
@@ -628,7 +819,8 @@ class BarcodeRewardIntegrationPostgresTest {
         var scan = new BarCodeAuthorizationExpiredServiceImpl(payments, 5, calculator, audit);
         return new Commands(creation, new BarCodeAuthPaymentServiceImpl(scan, merchant, common,
                 decrypt, validation, inputs, authorization, audit),
-                new CommonCancelServiceImpl(payments, calculator, notifier, null, audit, creation, merchant, barcodeCancellation));
+                new CommonCancelServiceImpl(payments, calculator, notifier, null, audit, creation, merchant, barcodeCancellation),
+                new BarCodeCaptureServiceImpl(payments, mapper, audit, merchant, inputs, barcodeCapture));
     }
 
     private void publish(PolicyCase scenario) {
@@ -700,7 +892,13 @@ class BarcodeRewardIntegrationPostgresTest {
     }
 
     private void assertBudget(PolicyCase scenario, long spent, long count, long version, long totalAmount) {
-        assertEquals(new BeneficiaryBudget(scenario.key(), INITIAL_AMOUNT_CENTS, spent, count, version, totalAmount),
+        assertBudget(scenario, spent, count, version, totalAmount, 0, 0);
+    }
+
+    private void assertBudget(PolicyCase scenario, long spent, long count, long version, long totalAmount,
+                              long captured, long released) {
+        assertEquals(new BeneficiaryBudget(scenario.key(), INITIAL_AMOUNT_CENTS, spent, count, version, totalAmount,
+                        captured, released),
                 budgets.findByKey(scenario.key()).orElseThrow());
     }
 
@@ -790,7 +988,7 @@ class BarcodeRewardIntegrationPostgresTest {
     }
 
     private record Commands(BarCodeCreationServiceImpl creation, BarCodeAuthPaymentServiceImpl auth,
-                            CommonCancelServiceImpl cancel) {}
+                            CommonCancelServiceImpl cancel, BarCodeCaptureServiceImpl capture) {}
 
     private enum PolicyCase {
         INDIVIDUAL_CAP(PF, 70L, 70),
@@ -822,7 +1020,7 @@ class BarcodeRewardIntegrationPostgresTest {
     @EnableTransactionManagement
     @EnableJpaRepositories(basePackageClasses = TransactionRepository.class)
     @Import({BeneficiaryBudgetRepositoryImpl.class, BarcodeSpendAllocationRepository.class,
-            BarcodeAuthorizationTransaction.class, BarcodeCancellationTransaction.class})
+            BarcodeAuthorizationTransaction.class, BarcodeCancellationTransaction.class, BarcodeCaptureTransaction.class})
     static class Config extends BarcodeAuthorizationPostgresTest.Config {
         @Bean
         @Override
