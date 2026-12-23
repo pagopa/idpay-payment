@@ -169,6 +169,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
                         .append("startDate", bsonDate(START_DATE))
                         .append("endDate", bsonDate(END_DATE))
                         .append("weeklyThreshold", false)
+                        .append("extendedVoucherEnabled", false)
                         .append("logoURL", "https://example.test/logo.png")
                         .append("pdfLogoURL", "https://example.test/logo.png")
                         .append("rewardRule", new Document("_class", "it.gov.pagopa.reward.dto.rule.reward.RewardValueDTO")
