@@ -6,6 +6,7 @@ import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
+import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
 import it.gov.pagopa.payment.model.InitiativeConfig;
@@ -131,6 +132,10 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
             InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
             requireMatchingInitiative(initiativeId, initiative);
+            if (Boolean.FALSE.equals(initiative.getExtendedVoucherEnabled())) {
+                throw new OperationNotAllowedException(ExceptionCode.EXTENDED_VOUCHER_NOT_ALLOWED,
+                        "The initiative [%s] does not allow extended vouchers".formatted(initiativeId));
+            }
             Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
             checkVoucherAmountCents(initiativeId, requestedAmountCents);
             if (requestedAmountCents == null) {

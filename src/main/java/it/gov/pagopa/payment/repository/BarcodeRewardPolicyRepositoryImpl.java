@@ -38,7 +38,8 @@ public class BarcodeRewardPolicyRepositoryImpl implements BarcodeRewardPolicyRep
             "initiativeId", "initiativeName", "organizationId", "beneficiaryBudgetCents", "productTypeBudgetCents",
             "startDate", "endDate", "dailyThreshold", "weeklyThreshold", "monthlyThreshold", "yearlyThreshold",
             REWARD_RULE, TRX_RULE, "initiativeRewardType", "beneficiaryType", "voucherDurationDays",
-            "dynamicVoucherEnabled", "authorizationExpirationMinutes", "pdfVoucherTemplate", "logoURL", "pdfLogoURL");
+            "dynamicVoucherEnabled", "extendedVoucherEnabled", "authorizationExpirationMinutes", "pdfVoucherTemplate",
+            "logoURL", "pdfLogoURL");
     private static final Set<String> TRX_FIELDS = Set.of(TRX_COUNT, "daysOfWeek", "threshold", "mccFilter", REWARD_LIMITS);
 
     private final MongoOperations mongoOperations;

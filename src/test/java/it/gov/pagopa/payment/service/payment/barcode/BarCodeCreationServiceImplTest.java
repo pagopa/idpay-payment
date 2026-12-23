@@ -10,6 +10,7 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
+import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.model.InitiativeConfig;
 import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.RewardRuleRepository;
@@ -139,6 +140,23 @@ class BarCodeCreationServiceImplTest {
 
         Assertions.assertNotNull(result);
         Assertions.assertEquals(trxCreated, result);
+    }
+
+    @Test
+    void createExtendedTransactionIsRejectedWhenDisabledForTheInitiative() {
+        RewardRule rule = buildRule("INITIATIVEID", InitiativeRewardType.DISCOUNT);
+        rule.getInitiativeConfig().setExtendedVoucherEnabled(false);
+        when(rewardRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(rule));
+        TransactionBarCodeCreationRequest request = TransactionBarCodeCreationRequest.builder()
+                .initiativeId("INITIATIVEID")
+                .voucherAmountCents(1000L)
+                .build();
+
+        OperationNotAllowedException result = Assertions.assertThrows(OperationNotAllowedException.class,
+                () -> barCodeCreationService.createExtendedTransaction(request, RewardConstants.TRX_CHANNEL_BARCODE, "USERID"));
+
+        Assertions.assertEquals(PaymentConstants.ExceptionCode.EXTENDED_VOUCHER_NOT_ALLOWED, result.getCode());
+        verifyNoInteractions(transactionServiceMock);
     }
 
     @Test
