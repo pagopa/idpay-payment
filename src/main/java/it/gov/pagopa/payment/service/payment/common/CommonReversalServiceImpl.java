@@ -89,7 +89,7 @@ public class CommonReversalServiceImpl {
             if ("BARCODE".equals(transactionChecked.getChannel())) {
                 BarcodeRewardPolicy policy = null;
                 try {
-                    policy = barcodeRewardPolicyRepository.getPublishedPolicy(initiativeId);
+                    policy = barcodeRewardPolicyRepository.getPublishedPolicy(transactionChecked.getInitiativeId());
                 } catch (IllegalStateException e) {
                     if (reversalBudgetService.hasRecordedAllocation(transactionId)) {
                         throw new BeneficiaryBudgetPolicyUnavailableException(e);
@@ -187,7 +187,7 @@ public class CommonReversalServiceImpl {
 
             BarcodeRewardPolicy policy = null;
             try {
-                policy = barcodeRewardPolicyRepository.getPublishedPolicy(initiativeId);
+                policy = barcodeRewardPolicyRepository.getPublishedPolicy(transactionChecked.getInitiativeId());
             } catch (IllegalStateException e) {
                 if (isPartialReversal) {
                     throw new OperationNotAllowedException(ExceptionCode.PAYMENT_INVALID_REQUEST, "Partial reversal is not allowed for this initiative");
@@ -195,10 +195,10 @@ public class CommonReversalServiceImpl {
             }
             boolean isMultiTransactionInitiative;
             if (policy != null) {
-                isMultiTransactionInitiative = policy.maxAuthorizations() == null || policy.maxAuthorizations() > 1;
+                isMultiTransactionInitiative = policy.isMultiTransactionInitiative();
             } else {
                 InitiativeConfig initiativeConfig = rewardRuleRepository
-                    .findById(initiativeId)
+                    .findById(transactionChecked.getInitiativeId())
                     .map(RewardRule::getInitiativeConfig)
                     .orElseThrow(() -> new InitiativeNotfoundException(
                             "Cannot find initiative with id [%s]".formatted(initiativeId)

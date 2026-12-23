@@ -260,8 +260,9 @@ class BarCodeAuthPaymentServiceImplTest {
         when(barCodeAuthorizationExpiredServiceMock.findByTrxCodeAndTrxEndDateGreaterThanEqualAndStatusNotAndInitiativeId(
                 anyString(), eq(trx.getInitiativeId()))).thenReturn(trx);
 
+        String initiativeId = trx.getInitiativeId();
         assertThrows(TransactionAlreadyAuthorizedException.class,
-                () -> barCodeAuthPaymentService.previewPayment(trx.getInitiativeId(), "trxCode", Map.of(), 90000L));
+                () -> barCodeAuthPaymentService.previewPayment(initiativeId, "trxCode", Map.of(), 90000L));
         verifyNoInteractions(barcodeBudgetService);
     }
 

@@ -47,6 +47,10 @@ public record BarcodeRewardPolicy(
         }
     }
 
+    public boolean isMultiTransactionInitiative() {
+        return maxAuthorizations == null || maxAuthorizations > 1;
+    }
+
     public boolean isActiveOn(LocalDate date) {
         Objects.requireNonNull(date, "date is required");
         return !date.isBefore(startDate) && !date.isAfter(endDate);
