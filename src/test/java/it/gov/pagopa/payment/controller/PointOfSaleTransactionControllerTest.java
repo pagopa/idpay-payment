@@ -17,7 +17,7 @@ import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -91,9 +91,16 @@ class PointOfSaleTransactionControllerTest {
     }
 
     @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = "v1")
-    void getPointOfSaleTransactionsList_withoutVersionOrV1IncludesOnlyInProgressStatuses(String apiVersion) throws Exception {
+    @CsvSource({
+            ",",
+            ",REVOKED",
+            ",revoked",
+            "v1,",
+            "v1,REVOKED",
+            "v1,revoked"
+    })
+    void getPointOfSaleTransactionsList_withoutVersionOrV1IncludesOnlyInProgressStatuses(
+            String apiVersion, String statusFilter) throws Exception {
         when(pointOfSaleTransactionServiceMock.getPointOfSaleTransactions(any(), any()))
                 .thenReturn(Page.empty());
 
@@ -103,6 +110,9 @@ class PointOfSaleTransactionControllerTest {
                 .header("x-point-of-sale-id", POINT_OF_SALE_ID);
         if (apiVersion != null) {
             request.header("X-API-Version", apiVersion);
+        }
+        if (statusFilter != null) {
+            request.param("status", statusFilter);
         }
         mockMvc.perform(request).andExpect(status().isOk());
 
