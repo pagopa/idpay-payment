@@ -1,4 +1,4 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 /**
  * Normalizes a published {@code trxCount} upper bound into {@code maxAuthorizations}, preserving
@@ -15,17 +15,17 @@ final class TrxCountNormalizer {
      * @param to         published upper bound; required
      * @param toIncluded whether the upper bound is inclusive; required
      * @return the maximum number of authorizations
-     * @throws BarcodePolicyNotRepresentedException when the bound is missing or cannot produce a nonnegative maximum
+     * @throws InitiativeRuleNotRepresentedException when the bound is missing or cannot produce a nonnegative maximum
      */
     static Long maxAuthorizations(Long to, Boolean toIncluded) {
         if (to == null) {
-            throw new BarcodePolicyNotRepresentedException("Barcode trxCount must define an upper bound");
+            throw new InitiativeRuleNotRepresentedException("Barcode trxCount must define an upper bound");
         }
         if (toIncluded == null) {
-            throw new BarcodePolicyNotRepresentedException("Barcode trxCount must define toIncluded");
+            throw new InitiativeRuleNotRepresentedException("Barcode trxCount must define toIncluded");
         }
         if (to < (toIncluded ? 0 : 1)) {
-            throw new BarcodePolicyNotRepresentedException("Barcode trxCount must define a nonnegative maximum");
+            throw new InitiativeRuleNotRepresentedException("Barcode trxCount must define a nonnegative maximum");
         }
         return toIncluded ? to : to - 1;
     }

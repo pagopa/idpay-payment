@@ -1,7 +1,7 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.mongo.MongoTest;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,31 +20,31 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @MongoTest
-@Import(BarcodePolicyStore.class)
-class BarcodePolicyStoreTest {
+@Import(InitiativeRuleStore.class)
+class InitiativeRuleStoreTest {
 
     private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
     private static final OffsetDateTime FIRST = OffsetDateTime.parse("2026-05-01T09:00:00Z");
     private static final OffsetDateTime SECOND = OffsetDateTime.parse("2026-06-01T09:00:00Z");
 
     @Autowired
-    private BarcodePolicyStore store;
+    private InitiativeRuleStore store;
     @Autowired
     private MongoOperations mongo;
 
     @AfterEach
     void removeFixture() {
-        mongo.getCollection(mongo.getCollectionName(BarcodePolicyDocument.class))
+        mongo.getCollection(mongo.getCollectionName(InitiativeRuleDocument.class))
                 .drop();
     }
 
     @Test
     void insertsWhenAbsentAndReadsBackById() {
-        BarcodePolicyDocument document = policy(FIRST).build();
+        InitiativeRuleDocument document = policy(FIRST).build();
 
-        assertEquals(BarcodePolicyStore.WriteOutcome.APPLIED, store.upsertOrderSafe(document));
+        assertEquals(InitiativeRuleStore.WriteOutcome.APPLIED, store.upsertOrderSafe(document));
 
-        BarcodePolicyDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
+        InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertEquals(INITIATIVE_ID, stored.getId());
         assertEquals(new BigDecimal("30.1250"), stored.getRewardPercentage());
         assertEquals("NF", stored.getBeneficiaryType());
@@ -67,11 +67,11 @@ class BarcodePolicyStoreTest {
     void appliesAnIncomingDocumentWhenTheStoredOneIsOlder() {
         store.upsertOrderSafe(policy(FIRST).rewardPercentage(new BigDecimal("30")).build());
 
-        BarcodePolicyStore.WriteOutcome outcome =
+        InitiativeRuleStore.WriteOutcome outcome =
                 store.upsertOrderSafe(policy(SECOND).rewardPercentage(new BigDecimal("70")).build());
 
-        assertEquals(BarcodePolicyStore.WriteOutcome.APPLIED, outcome);
-        BarcodePolicyDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
+        assertEquals(InitiativeRuleStore.WriteOutcome.APPLIED, outcome);
+        InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertEquals(new BigDecimal("70"), stored.getRewardPercentage());
         assertEquals(SECOND.toInstant(), stored.getSourceUpdateDate().toInstant());
         assertEquals(1, store.findAll().size());
@@ -79,12 +79,12 @@ class BarcodePolicyStoreTest {
 
     @Test
     void ignoresAnIdenticalReplayWithoutCorruptingTheDocument() {
-        BarcodePolicyDocument document = policy(FIRST).build();
+        InitiativeRuleDocument document = policy(FIRST).build();
         store.upsertOrderSafe(document);
 
-        BarcodePolicyStore.WriteOutcome outcome = store.upsertOrderSafe(policy(FIRST).build());
+        InitiativeRuleStore.WriteOutcome outcome = store.upsertOrderSafe(policy(FIRST).build());
 
-        assertEquals(BarcodePolicyStore.WriteOutcome.IGNORED, outcome);
+        assertEquals(InitiativeRuleStore.WriteOutcome.IGNORED, outcome);
         assertEquals(1, store.findAll().size());
         assertEquals(FIRST.toInstant(), store.findById(INITIATIVE_ID).orElseThrow().getSourceUpdateDate().toInstant());
     }
@@ -93,11 +93,11 @@ class BarcodePolicyStoreTest {
     void ignoresAnOutOfOrderOlderEventWhenTheStoredDocumentIsNewer() {
         store.upsertOrderSafe(policy(SECOND).rewardPercentage(new BigDecimal("70")).build());
 
-        BarcodePolicyStore.WriteOutcome outcome =
+        InitiativeRuleStore.WriteOutcome outcome =
                 store.upsertOrderSafe(policy(FIRST).rewardPercentage(new BigDecimal("30")).build());
 
-        assertEquals(BarcodePolicyStore.WriteOutcome.IGNORED, outcome);
-        BarcodePolicyDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
+        assertEquals(InitiativeRuleStore.WriteOutcome.IGNORED, outcome);
+        InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertEquals(new BigDecimal("70"), stored.getRewardPercentage());
         assertEquals(SECOND.toInstant(), stored.getSourceUpdateDate().toInstant());
     }
@@ -108,7 +108,7 @@ class BarcodePolicyStoreTest {
 
         store.upsertOrderSafe(policy(SECOND).productCaps(null).maxAuthorizations(null).build());
 
-        BarcodePolicyDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
+        InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertNull(stored.getProductCaps());
         assertNull(stored.getMaxAuthorizations());
     }
@@ -129,10 +129,10 @@ class BarcodePolicyStoreTest {
                 () -> store.upsertOrderSafe(policy(FIRST).sourceUpdateDate(null).build()));
     }
 
-    private static BarcodePolicyDocument.BarcodePolicyDocumentBuilder policy(OffsetDateTime sourceUpdateDate) {
-        return BarcodePolicyDocument.builder()
+    private static InitiativeRuleDocument.InitiativeRuleDocumentBuilder policy(OffsetDateTime sourceUpdateDate) {
+        return InitiativeRuleDocument.builder()
                 .id(INITIATIVE_ID)
-                .policyVersion(BarcodePolicyDocument.POLICY_VERSION)
+                .policyVersion(InitiativeRuleDocument.POLICY_VERSION)
                 .rewardPercentage(new BigDecimal("30.1250"))
                 .beneficiaryType("NF")
                 .startDate(LocalDate.of(2026, 5, 1))

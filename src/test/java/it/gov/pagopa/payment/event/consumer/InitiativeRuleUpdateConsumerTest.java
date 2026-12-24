@@ -1,6 +1,6 @@
 package it.gov.pagopa.payment.event.consumer;
 
-import it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyProjectionService;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleProjectionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,19 +15,19 @@ import java.util.function.Consumer;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
-class BarcodePolicyRuleConsumerTest {
+class InitiativeRuleUpdateConsumerTest {
 
     @Mock
-    private BarcodePolicyProjectionService barcodePolicyProjectionService;
+    private InitiativeRuleProjectionService initiativeRuleProjectionService;
 
     @InjectMocks
-    private BarcodePolicyRuleConsumer barcodePolicyRuleConsumer;
+    private InitiativeRuleUpdateConsumer initiativeRuleRuleConsumer;
 
     private Consumer<Message<String>> ruleUpdateConsumer;
 
     @BeforeEach
     void setUp() {
-        ruleUpdateConsumer = barcodePolicyRuleConsumer.ruleUpdateConsumer();
+        ruleUpdateConsumer = initiativeRuleRuleConsumer.ruleUpdateConsumer();
     }
 
     @Test
@@ -36,6 +36,6 @@ class BarcodePolicyRuleConsumerTest {
 
         ruleUpdateConsumer.accept(message);
 
-        verify(barcodePolicyProjectionService).consume(message);
+        verify(initiativeRuleProjectionService).consume(message);
     }
 }

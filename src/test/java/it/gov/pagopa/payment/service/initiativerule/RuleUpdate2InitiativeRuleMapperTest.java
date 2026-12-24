@@ -1,7 +1,7 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.payment.dto.event.RuleUpdateEventDTO;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -20,14 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class RuleUpdate2BarcodePolicyMapperTest {
+class RuleUpdate2InitiativeRuleMapperTest {
 
     private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
     private static final OffsetDateTime UPDATE_DATE = OffsetDateTime.parse("2026-12-24T10:00:00+01:00");
     private static final LocalDate START = LocalDate.of(2026, 5, 1);
     private static final LocalDate END = LocalDate.of(2026, 12, 31);
 
-    private final RuleUpdate2BarcodePolicyMapper mapper = new RuleUpdate2BarcodePolicyMapper();
+    private final RuleUpdate2InitiativeRuleMapper mapper = new RuleUpdate2InitiativeRuleMapper();
 
     @Test
     void mapsEverySupportedFieldOfADiscountEvent() {
@@ -43,10 +43,10 @@ class RuleUpdate2BarcodePolicyMapperTest {
         event.getGeneral().setPdfLogoURL("https://example.test/logo.png");
         event.getTrxRule().setTrxCount(count(1L, true, 2L, false));
 
-        BarcodePolicyDocument document = mapper.map(event);
+        InitiativeRuleDocument document = mapper.map(event);
 
         assertEquals(INITIATIVE_ID, document.getId());
-        assertEquals(BarcodePolicyDocument.POLICY_VERSION, document.getPolicyVersion());
+        assertEquals(InitiativeRuleDocument.POLICY_VERSION, document.getPolicyVersion());
         assertEquals(new BigDecimal("70"), document.getRewardPercentage());
         assertEquals("NF", document.getBeneficiaryType());
         assertEquals(START, document.getStartDate());
@@ -69,7 +69,7 @@ class RuleUpdate2BarcodePolicyMapperTest {
         event.getGeneral().setProductTypeBudgetCents(null);
         event.setTrxRule(null);
 
-        BarcodePolicyDocument document = mapper.map(event);
+        InitiativeRuleDocument document = mapper.map(event);
 
         assertNull(document.getMaxAuthorizations());
         assertNull(document.getProductCaps());
@@ -111,8 +111,8 @@ class RuleUpdate2BarcodePolicyMapperTest {
         RuleUpdateEventDTO event = validEvent();
         change.accept(event);
 
-        BarcodePolicyNotRepresentedException exception =
-                assertThrows(BarcodePolicyNotRepresentedException.class, () -> mapper.map(event));
+        InitiativeRuleNotRepresentedException exception =
+                assertThrows(InitiativeRuleNotRepresentedException.class, () -> mapper.map(event));
         assertTrue(exception.getMessage().contains(expectedReason),
                 "expected reason containing '%s' but got '%s'".formatted(expectedReason, exception.getMessage()));
     }

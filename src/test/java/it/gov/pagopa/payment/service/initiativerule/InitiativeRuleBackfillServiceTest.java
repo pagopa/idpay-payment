@@ -1,7 +1,7 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.config.KafkaConfiguration;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import org.bson.Document;
 import org.bson.types.Decimal128;
@@ -28,7 +28,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class BarcodePolicyBackfillServiceTest {
+class InitiativeRuleBackfillServiceTest {
 
     private static final LocalDate START = LocalDate.of(2026, 5, 27);
     private static final Date UPDATE = Date.from(START.atStartOfDay(ZoneId.of("UTC")).toInstant());
@@ -36,7 +36,7 @@ class BarcodePolicyBackfillServiceTest {
     @Mock
     private RewardRuleDocumentReader rewardRuleReader;
     @Mock
-    private BarcodePolicyStore store;
+    private InitiativeRuleStore store;
     @Mock
     private PaymentErrorNotifierService errorNotifierService;
     @Mock
@@ -46,11 +46,11 @@ class BarcodePolicyBackfillServiceTest {
     @Mock
     private KafkaConfiguration.KafkaInfoDTO errorsBinding;
 
-    private BarcodePolicyBackfillService service;
+    private InitiativeRuleBackfillService service;
 
     @BeforeEach
     void setUp() {
-        service = new BarcodePolicyBackfillService(rewardRuleReader, new RewardRuleDocument2BarcodePolicyMapper(),
+        service = new InitiativeRuleBackfillService(rewardRuleReader, new RewardRuleDocument2InitiativeRuleMapper(),
                 store, errorNotifierService, kafkaConfiguration);
     }
 
@@ -60,16 +60,16 @@ class BarcodePolicyBackfillServiceTest {
         Document refund = rule("refund-id");
         refund.get("initiativeConfig", Document.class).put("initiativeRewardType", "REFUND");
         when(rewardRuleReader.findAll()).thenReturn(List.of(discount, refund));
-        when(store.upsertOrderSafe(any())).thenReturn(BarcodePolicyStore.WriteOutcome.APPLIED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
 
-        BarcodePolicyBackfillService.Summary summary = service.backfill();
+        InitiativeRuleBackfillService.Summary summary = service.backfill();
 
         assertEquals(2, summary.scanned());
         assertEquals(1, summary.projected());
         assertEquals(0, summary.ignoredStale());
         assertEquals(1, summary.skippedNotBarcode());
         assertEquals(0, summary.rejected());
-        var document = ArgumentCaptor.forClass(BarcodePolicyDocument.class);
+        var document = ArgumentCaptor.forClass(InitiativeRuleDocument.class);
         verify(store).upsertOrderSafe(document.capture());
         assertEquals("decoder-id", document.getValue().getId());
         assertEquals(new BigDecimal("30"), document.getValue().getRewardPercentage());
@@ -79,9 +79,9 @@ class BarcodePolicyBackfillServiceTest {
     @Test
     void countsStaleDocumentsAsIgnoredWithoutAlerting() {
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("decoder-id")));
-        when(store.upsertOrderSafe(any())).thenReturn(BarcodePolicyStore.WriteOutcome.IGNORED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.IGNORED);
 
-        BarcodePolicyBackfillService.Summary summary = service.backfill();
+        InitiativeRuleBackfillService.Summary summary = service.backfill();
 
         assertEquals(1, summary.ignoredStale());
         assertEquals(0, summary.projected());
@@ -93,11 +93,11 @@ class BarcodePolicyBackfillServiceTest {
         Document rejected = rule("threshold-initiative");
         rejected.get("initiativeConfig", Document.class).put("dailyThreshold", true);
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("decoder-id"), rejected));
-        when(store.upsertOrderSafe(any())).thenReturn(BarcodePolicyStore.WriteOutcome.APPLIED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
         when(kafkaConfiguration.getStream()).thenReturn(stream);
-        when(stream.getBindings()).thenReturn(Map.of(BarcodePolicyBackfillService.ERRORS_BINDING, errorsBinding));
+        when(stream.getBindings()).thenReturn(Map.of(InitiativeRuleBackfillService.ERRORS_BINDING, errorsBinding));
 
-        BarcodePolicyBackfillService.Summary summary = service.backfill();
+        InitiativeRuleBackfillService.Summary summary = service.backfill();
 
         assertEquals(1, summary.projected());
         assertEquals(1, summary.rejected());

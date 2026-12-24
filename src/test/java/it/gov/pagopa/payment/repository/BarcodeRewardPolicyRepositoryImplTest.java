@@ -1,10 +1,10 @@
 package it.gov.pagopa.payment.repository;
 
 import it.gov.pagopa.common.mongo.MongoTest;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
-import it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,14 +30,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Read path of the barcode reward policy: a plain typed read of {@code payment_barcode_policy}. The error
+ * Read path of the barcode reward policy: a plain typed read of {@code payment_initiative_rule}. The error
  * semantics must stay identical to the previous reward_rule-based reader (missing -&gt; "missing", unusable -&gt;
  * "Unsupported ...", both {@link IllegalStateException} mapped by callers to
  * {@code 503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE}) and the snapshot identity keeps
  * {@code (initiativeId, updateDate)} from {@code sourceUpdateDate}.
  */
 @MongoTest
-@Import({BarcodeRewardPolicyRepositoryImpl.class, BarcodePolicyStore.class})
+@Import({BarcodeRewardPolicyRepositoryImpl.class, InitiativeRuleStore.class})
 class BarcodeRewardPolicyRepositoryImplTest {
 
     private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
@@ -52,7 +52,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
 
     @AfterEach
     void removeFixture() {
-        mongo.getCollection(mongo.getCollectionName(BarcodePolicyDocument.class)).drop();
+        mongo.getCollection(mongo.getCollectionName(InitiativeRuleDocument.class)).drop();
     }
 
     @Test
@@ -86,7 +86,7 @@ class BarcodeRewardPolicyRepositoryImplTest {
     @ParameterizedTest
     @MethodSource("unusableDocuments")
     void rejectsUnusableDocumentsInsteadOfFallingBack(
-            Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder> change) {
+            Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder> change) {
         var builder = policy();
         change.accept(builder);
         store(builder.build());
@@ -97,28 +97,28 @@ class BarcodeRewardPolicyRepositoryImplTest {
 
     private static Stream<Arguments> unusableDocuments() {
         return Stream.of(
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.policyVersion(2)),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.beneficiaryType("other")),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.beneficiaryType(null)),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.startDate(null)),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.endDate(null)),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.startDate(END_DATE.plusDays(1))),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.rewardPercentage(new BigDecimal("100.01"))),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.rewardPercentage(new BigDecimal("-1"))),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.rewardPercentage(null)),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.maxAuthorizations(-1L)),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.productCaps(Map.of("type-a", -1L))),
-                Arguments.of((Consumer<BarcodePolicyDocument.BarcodePolicyDocumentBuilder>) builder -> builder.sourceUpdateDate(null)));
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.policyVersion(2)),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.beneficiaryType("other")),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.beneficiaryType(null)),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.startDate(null)),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.endDate(null)),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.startDate(END_DATE.plusDays(1))),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.rewardPercentage(new BigDecimal("100.01"))),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.rewardPercentage(new BigDecimal("-1"))),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.rewardPercentage(null)),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.maxAuthorizations(-1L)),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.productCaps(Map.of("type-a", -1L))),
+                Arguments.of((Consumer<InitiativeRuleDocument.InitiativeRuleDocumentBuilder>) builder -> builder.sourceUpdateDate(null)));
     }
 
-    private void store(BarcodePolicyDocument document) {
+    private void store(InitiativeRuleDocument document) {
         mongo.insert(document);
     }
 
-    private static BarcodePolicyDocument.BarcodePolicyDocumentBuilder policy() {
-        return BarcodePolicyDocument.builder()
+    private static InitiativeRuleDocument.InitiativeRuleDocumentBuilder policy() {
+        return InitiativeRuleDocument.builder()
                 .id(INITIATIVE_ID)
-                .policyVersion(BarcodePolicyDocument.POLICY_VERSION)
+                .policyVersion(InitiativeRuleDocument.POLICY_VERSION)
                 .rewardPercentage(new BigDecimal("30.1250"))
                 .beneficiaryType("NF")
                 .startDate(START_DATE)

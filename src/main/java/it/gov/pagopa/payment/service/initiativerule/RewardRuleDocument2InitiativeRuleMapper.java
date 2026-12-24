@@ -1,6 +1,6 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import org.bson.Document;
 import org.bson.types.Decimal128;
 import org.bson.types.ObjectId;
@@ -18,53 +18,53 @@ import java.util.Map;
 
 /**
  * Maps a shared {@code reward_rule} document (written by {@code idpay-reward-calculator}) to a
- * {@link BarcodePolicyDocument} for the backfill and the reconciliation comparison.
+ * {@link InitiativeRuleDocument} for the backfill and the reconciliation comparison.
  *
  * <p>This is the only place in the new pipeline that reads the shared document shape, and it is
  * deliberately kept outside the steady-state read path: it enforces the same representable
- * contract as {@link RuleUpdate2BarcodePolicyMapper} (semantic checks, no whitelist of allowed
+ * contract as {@link RuleUpdate2InitiativeRuleMapper} (semantic checks, no whitelist of allowed
  * field names, no reference to the calculator's DTO class names). Unknown extra fields in the
  * shared document are ignored, exactly as the live projection ignores unknown portal fields.</p>
  */
 @Component
-public class RewardRuleDocument2BarcodePolicyMapper {
+public class RewardRuleDocument2InitiativeRuleMapper {
 
     private static final List<String> THRESHOLD_FLAGS =
             List.of("dailyThreshold", "weeklyThreshold", "monthlyThreshold", "yearlyThreshold");
 
-    public BarcodePolicyDocument map(Document rule) {
+    public InitiativeRuleDocument map(Document rule) {
         if (rule == null) {
-            throw new BarcodePolicyNotRepresentedException("reward_rule document is required");
+            throw new InitiativeRuleNotRepresentedException("reward_rule document is required");
         }
         String initiativeId = requireInitiativeId(rule.get("_id"));
         Document config = requiredDocument(rule, "initiativeConfig");
         Object rewardType = config.get("initiativeRewardType");
-        if (!RuleUpdate2BarcodePolicyMapper.REWARD_TYPE_DISCOUNT.equals(rewardType)) {
-            throw new BarcodePolicyNotRepresentedException("initiativeRewardType must be DISCOUNT");
+        if (!RuleUpdate2InitiativeRuleMapper.REWARD_TYPE_DISCOUNT.equals(rewardType)) {
+            throw new InitiativeRuleNotRepresentedException("initiativeRewardType must be DISCOUNT");
         }
         Object configInitiativeId = config.get("initiativeId");
         if (!initiativeId.equals(configInitiativeId)) {
-            throw new BarcodePolicyNotRepresentedException("initiativeConfig must match the stored initiative id");
+            throw new InitiativeRuleNotRepresentedException("initiativeConfig must match the stored initiative id");
         }
         for (String flag : THRESHOLD_FLAGS) {
             if (config.containsKey(flag) && !Boolean.FALSE.equals(config.get(flag))) {
-                throw new BarcodePolicyNotRepresentedException(flag + " must be inactive");
+                throw new InitiativeRuleNotRepresentedException(flag + " must be inactive");
             }
         }
         String beneficiaryType = requireString(config, "beneficiaryType");
-        if (!BarcodePolicyDocument.BENEFICIARY_TYPE_PF.equals(beneficiaryType)
-                && !BarcodePolicyDocument.BENEFICIARY_TYPE_NF.equals(beneficiaryType)) {
-            throw new BarcodePolicyNotRepresentedException("beneficiaryType must be PF or NF");
+        if (!InitiativeRuleDocument.BENEFICIARY_TYPE_PF.equals(beneficiaryType)
+                && !InitiativeRuleDocument.BENEFICIARY_TYPE_NF.equals(beneficiaryType)) {
+            throw new InitiativeRuleNotRepresentedException("beneficiaryType must be PF or NF");
         }
         LocalDate startDate = requireDate(config, "startDate").toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
         LocalDate endDate = requireDate(config, "endDate").toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
         if (startDate.isAfter(endDate)) {
-            throw new BarcodePolicyNotRepresentedException("startDate must not be after endDate");
+            throw new InitiativeRuleNotRepresentedException("startDate must not be after endDate");
         }
         BigDecimal percentage = mapPercentage(requiredDocument(config, "rewardRule"));
-        return BarcodePolicyDocument.builder()
+        return InitiativeRuleDocument.builder()
                 .id(initiativeId)
-                .policyVersion(BarcodePolicyDocument.POLICY_VERSION)
+                .policyVersion(InitiativeRuleDocument.POLICY_VERSION)
                 .rewardPercentage(percentage)
                 .beneficiaryType(beneficiaryType)
                 .startDate(startDate)
@@ -82,7 +82,7 @@ public class RewardRuleDocument2BarcodePolicyMapper {
                 .build();
     }
 
-    /** {@code true} when the document is a REFUND initiative, which the barcode policy never projects. */
+    /** {@code true} when the document is a REFUND initiative, which the initiative rule store never projects. */
     public static boolean isRefund(Document rule) {
         Object config = rule == null ? null : rule.get("initiativeConfig");
         return config instanceof Document document
@@ -96,29 +96,29 @@ public class RewardRuleDocument2BarcodePolicyMapper {
             default -> null;
         };
         if (initiativeId == null || initiativeId.isBlank()) {
-            throw new BarcodePolicyNotRepresentedException("reward_rule _id must be a string or ObjectId");
+            throw new InitiativeRuleNotRepresentedException("reward_rule _id must be a string or ObjectId");
         }
         return initiativeId;
     }
 
     private static BigDecimal mapPercentage(Document rewardRule) {
-        if (!RuleUpdate2BarcodePolicyMapper.REWARD_VALUE_TYPE_PERCENTAGE.equals(rewardRule.get("rewardValueType"))) {
-            throw new BarcodePolicyNotRepresentedException("rewardRule must be a flat PERCENTAGE reward");
+        if (!RuleUpdate2InitiativeRuleMapper.REWARD_VALUE_TYPE_PERCENTAGE.equals(rewardRule.get("rewardValueType"))) {
+            throw new InitiativeRuleNotRepresentedException("rewardRule must be a flat PERCENTAGE reward");
         }
         Object rawValue = rewardRule.get("rewardValue");
         if (!(rawValue instanceof Decimal128 decimal)) {
-            throw new BarcodePolicyNotRepresentedException("rewardValue must be a BSON decimal");
+            throw new InitiativeRuleNotRepresentedException("rewardValue must be a BSON decimal");
         }
         if (!decimal.isFinite()) {
-            throw new BarcodePolicyNotRepresentedException("rewardValue must be finite");
+            throw new InitiativeRuleNotRepresentedException("rewardValue must be finite");
         }
         BigDecimal value;
         try {
             value = decimal.bigDecimalValue();
         } catch (ArithmeticException e) {
-            throw new BarcodePolicyNotRepresentedException("rewardValue must be representable as a decimal", e);
+            throw new InitiativeRuleNotRepresentedException("rewardValue must be representable as a decimal", e);
         }
-        RuleUpdate2BarcodePolicyMapper.requirePercentageRange(value);
+        RuleUpdate2InitiativeRuleMapper.requirePercentageRange(value);
         return value;
     }
 
@@ -129,16 +129,16 @@ public class RewardRuleDocument2BarcodePolicyMapper {
         Document trxRule = asDocument(rawTrxRule, "trxRule");
         for (String predicate : List.of("daysOfWeek", "threshold", "mccFilter")) {
             if (trxRule.get(predicate) != null) {
-                throw new BarcodePolicyNotRepresentedException("Unsupported trxRule predicate: " + predicate);
+                throw new InitiativeRuleNotRepresentedException("Unsupported trxRule predicate: " + predicate);
             }
         }
         Object rawLimits = trxRule.get("rewardLimits");
         if (rawLimits != null) {
             if (!(rawLimits instanceof List<?> limits)) {
-                throw new BarcodePolicyNotRepresentedException("rewardLimits must be a list");
+                throw new InitiativeRuleNotRepresentedException("rewardLimits must be a list");
             }
             if (!limits.isEmpty()) {
-                throw new BarcodePolicyNotRepresentedException("Unsupported trxRule predicate: rewardLimits");
+                throw new InitiativeRuleNotRepresentedException("Unsupported trxRule predicate: rewardLimits");
             }
         }
         Object rawCount = trxRule.get("trxCount");
@@ -161,24 +161,24 @@ public class RewardRuleDocument2BarcodePolicyMapper {
         Map<String, Long> productCaps = new HashMap<>();
         caps.forEach((key, value) -> {
             if (!(value instanceof Long cents)) {
-                throw new BarcodePolicyNotRepresentedException("productTypeBudgetCents values must be BSON int64");
+                throw new InitiativeRuleNotRepresentedException("productTypeBudgetCents values must be BSON int64");
             }
             productCaps.put(key, cents);
         });
-        return RuleUpdate2BarcodePolicyMapper.mapProductCaps(productCaps);
+        return RuleUpdate2InitiativeRuleMapper.mapProductCaps(productCaps);
     }
 
     private static Document requiredDocument(Document parent, String field) {
         Object value = parent.get(field);
         if (value == null) {
-            throw new BarcodePolicyNotRepresentedException(field + " is required");
+            throw new InitiativeRuleNotRepresentedException(field + " is required");
         }
         return asDocument(value, field);
     }
 
     private static Document asDocument(Object value, String field) {
         if (!(value instanceof Document document)) {
-            throw new BarcodePolicyNotRepresentedException(field + " must be a BSON document");
+            throw new InitiativeRuleNotRepresentedException(field + " must be a BSON document");
         }
         return document;
     }
@@ -186,7 +186,7 @@ public class RewardRuleDocument2BarcodePolicyMapper {
     private static Date requireDate(Document parent, String field) {
         Object value = parent.get(field);
         if (!(value instanceof Date date)) {
-            throw new BarcodePolicyNotRepresentedException(field + " must be a BSON date");
+            throw new InitiativeRuleNotRepresentedException(field + " must be a BSON date");
         }
         return date;
     }
@@ -194,7 +194,7 @@ public class RewardRuleDocument2BarcodePolicyMapper {
     private static String requireString(Document parent, String field) {
         Object value = parent.get(field);
         if (!(value instanceof String string) || string.isBlank()) {
-            throw new BarcodePolicyNotRepresentedException(field + " must be a nonblank string");
+            throw new InitiativeRuleNotRepresentedException(field + " must be a nonblank string");
         }
         return string;
     }
@@ -202,7 +202,7 @@ public class RewardRuleDocument2BarcodePolicyMapper {
     private static Long requiredLong(Document parent, String field) {
         Object value = parent.get(field);
         if (!(value instanceof Long number)) {
-            throw new BarcodePolicyNotRepresentedException(field + " must be a BSON int64");
+            throw new InitiativeRuleNotRepresentedException(field + " must be a BSON int64");
         }
         return number;
     }
@@ -210,7 +210,7 @@ public class RewardRuleDocument2BarcodePolicyMapper {
     private static Boolean requiredBoolean(Document parent, String field) {
         Object value = parent.get(field);
         if (!(value instanceof Boolean bool)) {
-            throw new BarcodePolicyNotRepresentedException(field + " must be a boolean");
+            throw new InitiativeRuleNotRepresentedException(field + " must be a boolean");
         }
         return bool;
     }
@@ -226,7 +226,7 @@ public class RewardRuleDocument2BarcodePolicyMapper {
             return null;
         }
         if (!(value instanceof Integer number)) {
-            throw new BarcodePolicyNotRepresentedException(field + " must be a BSON int32");
+            throw new InitiativeRuleNotRepresentedException(field + " must be a BSON int32");
         }
         return number;
     }
@@ -242,7 +242,7 @@ public class RewardRuleDocument2BarcodePolicyMapper {
             return null;
         }
         if (!(value instanceof String string)) {
-            throw new BarcodePolicyNotRepresentedException(field + " must be a string");
+            throw new InitiativeRuleNotRepresentedException(field + " must be a string");
         }
         return string;
     }

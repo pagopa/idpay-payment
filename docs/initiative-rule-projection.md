@@ -1,4 +1,4 @@
-# Barcode policy projection — Payment-owned barcode reward rules
+# Initiative rule projection — Payment-owned initiative rules
 
 **Status: implemented.** Decision of 2026-12-24: `idpay-payment` decouples from the
 reward calculator's rule model by **projecting** the portal initiative events into a
@@ -6,7 +6,7 @@ Payment-owned collection instead of reading the shared, Drools-oriented `reward_
 The portal + `idpay-rule-update` topic remain the single source of truth; Payment becomes the
 owner of the rules **it enforces**. `idpay-reward-calculator` is unchanged. There is no
 read-source flag and no cutover: the system is not in production, and the first production
-release reads `payment_barcode_policy` directly.
+release reads `payment_initiative_rule` directly.
 
 ## Why
 
@@ -21,10 +21,10 @@ represent — so any calculator schema change failed barcode authorization with
 (merchant, admissibility assessor, ranking, reward notification) already project
 `idpay-rule-update` into their own stores; this follows the same pattern.
 
-## The `payment_barcode_policy` collection
+## The `payment_initiative_rule` collection
 
 One document per initiative, keyed by `_id = initiativeId`. Written only by the projection
-pipeline; read by the barcode policy read path and the reconciliation job.
+pipeline; read by the evaluation read path (`BarcodeRewardPolicyRepository`) and the reconciliation job.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -42,10 +42,10 @@ pipeline; read by the barcode policy read path and the reconciliation job.
 
 ## Projection pipeline
 
-`BarcodePolicyRuleConsumer` (Spring Cloud Stream binding `ruleUpdateConsumer-in-0`, topic
+`InitiativeRuleUpdateConsumer` (Spring Cloud Stream binding `ruleUpdateConsumer-in-0`, topic
 `idpay-rule-update`, group `idpay-rule-update-payment-consumer-group`, `startOffset: latest`)
-feeds `BarcodePolicyProjectionService`, which maps the raw payload with
-`RuleUpdate2BarcodePolicyMapper` and writes through `BarcodePolicyStore` (order-safe upsert:
+feeds `InitiativeRuleProjectionService`, which maps the raw payload with
+`RuleUpdate2InitiativeRuleMapper` and writes through `InitiativeRuleStore` (order-safe upsert:
 an incoming document is applied only when the stored one is strictly older, so replays,
 duplicates and out-of-order deliveries never corrupt or roll back a projection).
 
@@ -67,7 +67,7 @@ document, mirroring the calculator's removal of the shared `reward_rule` documen
 The event `status` field is intentionally ignored (the previous reader never checked it);
 unknown portal fields are ignored — the projection enforces the semantic contract, not a
 whitelist of field names. **A portal initiative-contract change to the modeled fields must be
-mirrored in `RuleUpdate2BarcodePolicyMapper`.** A calculator schema change no longer affects the
+mirrored in `RuleUpdate2InitiativeRuleMapper`.** A calculator schema change no longer affects the
 policy evaluation path (reward percentage, period, caps, counts, beneficiary type); note that the
 voucher-settings readers (`BarCodeCreationServiceImpl` and friends) still read the shared document
 through Payment's own typed `RewardRule`/`InitiativeConfig` model — the policy document already
@@ -77,7 +77,7 @@ would retire Payment's last reads of `reward_rule`.
 ## Read path and deployment ordering
 
 `BarcodeRewardPolicyRepositoryImpl` is the only read path: a plain typed read of
-`payment_barcode_policy` (no whitelist decoding, no calculator DTO references). There is no
+`payment_initiative_rule` (no whitelist decoding, no calculator DTO references). There is no
 read-source flag and no cutover — the system is not in production, and the first production
 release ships with this read path directly.
 
@@ -89,15 +89,15 @@ keeps `(initiativeId, updateDate)`, with `updateDate` from `sourceUpdateDate`.
 **Deployment ordering (required):**
 
 1. Deploy this release (consumer + backfill + reconciliation). The read path reads
-   `payment_barcode_policy` immediately.
-2. Run the backfill (`POST /idpay/internal/payment/barcode-policies/backfill`) — direct projection
+   `payment_initiative_rule` immediately.
+2. Run the backfill (`POST /idpay/internal/payment/initiative-rules/backfill`) — direct projection
    from the existing `reward_rule` documents (chosen over a portal republish: no portal access
    needed, no coordinated republish of live initiatives, idempotent). Until it completes,
    initiatives without a policy document fail barcode authorization with the usual 503 (missing
    policy) — acceptable outside production, so run the backfill right after the deploy. Verify
    the summary and a sample of real initiatives against the shared documents.
 3. Confirm the consumer group `idpay-rule-update-payment-consumer-group` is live and consuming.
-4. Run the reconciliation (`POST /idpay/internal/payment/barcode-policies/reconcile`) and resolve
+4. Run the reconciliation (`POST /idpay/internal/payment/initiative-rules/reconcile`) and resolve
    any divergence, then keep it on a regular cadence.
 
 The consumer group starts at `latest` on purpose: history is covered by the backfill, and replaying
@@ -113,13 +113,13 @@ run the backfill in a quiet window and rely on the reconciliation job as the bac
 Internal ops routes (same exposure model as the other `/idpay/internal` routes — private
 in-cluster/VPN, no per-caller credential):
 
-- `POST /idpay/internal/payment/barcode-policies/backfill` — projects every live initiative of
-  `reward_rule` into `payment_barcode_policy`; returns `{scanned, projected, ignoredStale,
+- `POST /idpay/internal/payment/initiative-rules/backfill` — projects every live initiative of
+  `reward_rule` into `payment_initiative_rule`; returns `{scanned, projected, ignoredStale,
   skippedNotBarcode, rejected, details}`. REFUND documents are skipped silently; non-representable
   DISCOUNT documents are alerted on `idpay-errors` and reported in the summary. Idempotent,
   safe to re-run.
-- `POST /idpay/internal/payment/barcode-policies/reconcile` — compares the DISCOUNT initiatives
-  across `payment_barcode_policy` and `reward_rule` (percentage — scale-insensitive — period,
+- `POST /idpay/internal/payment/initiative-rules/reconcile` — compares the DISCOUNT initiatives
+  across `payment_initiative_rule` and `reward_rule` (percentage — scale-insensitive — period,
   beneficiary budget, product caps, max authorizations, beneficiary type, organization) and
   alerts once on `idpay-errors` when the two projections diverge. Divergence types:
   `FIELD_DIVERGENCE`, `POLICY_WITHOUT_RULE`, `RULE_WITHOUT_POLICY` (representable rule with no

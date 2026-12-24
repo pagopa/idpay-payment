@@ -1,8 +1,8 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.config.KafkaConfiguration;
 import it.gov.pagopa.payment.dto.event.RuleUpdateEventDTO;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Projects portal {@code idpay-rule-update} events into the Payment-owned
- * {@code payment_barcode_policy} collection.
+ * {@code payment_initiative_rule} collection.
  *
  * <p>Outcome semantics:</p>
  * <ul>
@@ -32,7 +32,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-public class BarcodePolicyProjectionService {
+public class InitiativeRuleProjectionService {
 
     static final String RULE_UPDATE_BINDING = "ruleUpdateConsumer-in-0";
     static final String REWARD_TYPE_REFUND = "REFUND";
@@ -46,8 +46,8 @@ public class BarcodePolicyProjectionService {
         MALFORMED
     }
 
-    private final BarcodePolicyStore store;
-    private final RuleUpdate2BarcodePolicyMapper mapper;
+    private final InitiativeRuleStore store;
+    private final RuleUpdate2InitiativeRuleMapper mapper;
     private final PaymentErrorNotifierService errorNotifierService;
     private final KafkaConfiguration kafkaConfiguration;
     private final ObjectMapper objectMapper;
@@ -61,8 +61,8 @@ public class BarcodePolicyProjectionService {
         try {
             event = objectMapper.readValue(rawMessage.getPayload(), RuleUpdateEventDTO.class);
         } catch (Exception e) {
-            log.error("[BARCODE_POLICY_PROJECTION] Unexpected JSON on {}", RULE_UPDATE_BINDING, e);
-            alert(rawMessage, "[BARCODE_POLICY_PROJECTION] Malformed rule update event", e);
+            log.error("[INITIATIVE_RULE_PROJECTION] Unexpected JSON on {}", RULE_UPDATE_BINDING, e);
+            alert(rawMessage, "[INITIATIVE_RULE_PROJECTION] Malformed rule update event", e);
             return ProjectionOutcome.MALFORMED;
         }
         return project(event, rawMessage);
@@ -71,42 +71,42 @@ public class BarcodePolicyProjectionService {
     public ProjectionOutcome project(RuleUpdateEventDTO event, Message<String> rawMessage) {
         if (event == null || isBlank(event.getInitiativeId()) || event.getUpdateDate() == null
                 || event.getGeneral() == null || event.getRewardRule() == null) {
-            log.error("[BARCODE_POLICY_PROJECTION] Malformed rule update event for initiative {}",
+            log.error("[INITIATIVE_RULE_PROJECTION] Malformed rule update event for initiative {}",
                     event == null ? null : event.getInitiativeId());
-            alert(rawMessage, "[BARCODE_POLICY_PROJECTION] Malformed rule update event",
+            alert(rawMessage, "[INITIATIVE_RULE_PROJECTION] Malformed rule update event",
                     new IllegalArgumentException("initiativeId, updateDate, general and rewardRule are required"));
             return ProjectionOutcome.MALFORMED;
         }
         String initiativeId = event.getInitiativeId();
         if (Boolean.FALSE.equals(event.getEnabled())) {
             boolean removed = store.deleteById(initiativeId);
-            log.info("[BARCODE_POLICY_PROJECTION] Deactivated policy for initiative {} (enabled=false), removed={}",
+            log.info("[INITIATIVE_RULE_PROJECTION] Deactivated policy for initiative {} (enabled=false), removed={}",
                     initiativeId, removed);
             return ProjectionOutcome.DEACTIVATED;
         }
         if (REWARD_TYPE_REFUND.equals(event.getInitiativeRewardType())) {
             boolean removed = store.deleteById(initiativeId);
             if (removed) {
-                log.info("[BARCODE_POLICY_PROJECTION] Removed stale policy for initiative {} (REFUND initiative)",
+                log.info("[INITIATIVE_RULE_PROJECTION] Removed stale policy for initiative {} (REFUND initiative)",
                         initiativeId);
             } else {
-                log.info("[BARCODE_POLICY_PROJECTION] Skipped REFUND initiative {}", initiativeId);
+                log.info("[INITIATIVE_RULE_PROJECTION] Skipped REFUND initiative {}", initiativeId);
             }
             return ProjectionOutcome.NOT_BARCODE_INITIATIVE;
         }
-        BarcodePolicyDocument document;
+        InitiativeRuleDocument document;
         try {
             document = mapper.map(event);
-        } catch (BarcodePolicyNotRepresentedException e) {
-            log.error("[BARCODE_POLICY_PROJECTION] Initiative {} is not representable: {}", initiativeId, e.getMessage());
-            alert(rawMessage, "[BARCODE_POLICY_PROJECTION] Initiative not representable: " + e.getMessage(), e);
+        } catch (InitiativeRuleNotRepresentedException e) {
+            log.error("[INITIATIVE_RULE_PROJECTION] Initiative {} is not representable: {}", initiativeId, e.getMessage());
+            alert(rawMessage, "[INITIATIVE_RULE_PROJECTION] Initiative not representable: " + e.getMessage(), e);
             boolean removed = store.deleteById(initiativeId);
-            log.info("[BARCODE_POLICY_PROJECTION] Removed stale policy for initiative {} after rejection, removed={}",
+            log.info("[INITIATIVE_RULE_PROJECTION] Removed stale policy for initiative {} after rejection, removed={}",
                     initiativeId, removed);
             return ProjectionOutcome.REJECTED;
         }
-        BarcodePolicyStore.WriteOutcome outcome = store.upsertOrderSafe(document);
-        log.info("[BARCODE_POLICY_PROJECTION] Projected policy for initiative {}, sourceUpdateDate={}, outcome={}",
+        InitiativeRuleStore.WriteOutcome outcome = store.upsertOrderSafe(document);
+        log.info("[INITIATIVE_RULE_PROJECTION] Projected policy for initiative {}, sourceUpdateDate={}, outcome={}",
                 initiativeId, document.getSourceUpdateDate(), outcome);
         return ProjectionOutcome.PROJECTED;
     }
@@ -118,8 +118,8 @@ public class BarcodePolicyProjectionService {
      */
     public void handleInitiativeDeleted(String initiativeId) {
         boolean removed = store.deleteById(initiativeId);
-        log.info("[BARCODE_POLICY_PROJECTION] Deleted policy for initiative {} from collection: "
-                + "payment_barcode_policy, removed={}", initiativeId, removed);
+        log.info("[INITIATIVE_RULE_PROJECTION] Deleted policy for initiative {} from collection: "
+                + "payment_initiative_rule, removed={}", initiativeId, removed);
     }
 
     private void alert(Message<?> rawMessage, String description, Throwable cause) {

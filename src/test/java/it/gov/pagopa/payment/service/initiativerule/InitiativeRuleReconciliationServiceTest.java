@@ -1,7 +1,7 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.config.KafkaConfiguration;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import org.bson.Document;
 import org.bson.types.Decimal128;
@@ -29,7 +29,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class BarcodePolicyReconciliationServiceTest {
+class InitiativeRuleReconciliationServiceTest {
 
     private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
     private static final LocalDate START = LocalDate.of(2026, 5, 27);
@@ -39,7 +39,7 @@ class BarcodePolicyReconciliationServiceTest {
     @Mock
     private RewardRuleDocumentReader rewardRuleReader;
     @Mock
-    private BarcodePolicyStore store;
+    private InitiativeRuleStore store;
     @Mock
     private PaymentErrorNotifierService errorNotifierService;
     @Mock
@@ -49,12 +49,12 @@ class BarcodePolicyReconciliationServiceTest {
     @Mock
     private KafkaConfiguration.KafkaInfoDTO errorsBinding;
 
-    private BarcodePolicyReconciliationService service;
+    private InitiativeRuleReconciliationService service;
 
     @BeforeEach
     void setUp() {
-        service = new BarcodePolicyReconciliationService(rewardRuleReader,
-                new RewardRuleDocument2BarcodePolicyMapper(), store, errorNotifierService, kafkaConfiguration);
+        service = new InitiativeRuleReconciliationService(rewardRuleReader,
+                new RewardRuleDocument2InitiativeRuleMapper(), store, errorNotifierService, kafkaConfiguration);
     }
 
     @Test
@@ -62,7 +62,7 @@ class BarcodePolicyReconciliationServiceTest {
         when(store.findAll()).thenReturn(List.of(policy(new BigDecimal("30"))));
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("30")));
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(1, summary.policiesChecked());
         assertEquals(1, summary.discountRulesChecked());
@@ -76,7 +76,7 @@ class BarcodePolicyReconciliationServiceTest {
         // The event projection may store 30.125 while the shared document keeps 30.1250.
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("30.125")));
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(List.of(), summary.divergences());
     }
@@ -87,10 +87,10 @@ class BarcodePolicyReconciliationServiceTest {
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("70")));
         stubAlertBinding();
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(1, summary.divergences().size());
-        BarcodePolicyReconciliationService.Divergence divergence = summary.divergences().get(0);
+        InitiativeRuleReconciliationService.Divergence divergence = summary.divergences().get(0);
         assertEquals("FIELD_DIVERGENCE", divergence.type());
         assertEquals(INITIATIVE_ID, divergence.initiativeId());
         verify(errorNotifierService).notify(any(), any(), anyString(), anyBoolean(), anyBoolean(), any());
@@ -102,7 +102,7 @@ class BarcodePolicyReconciliationServiceTest {
         when(rewardRuleReader.findAll()).thenReturn(List.of());
         stubAlertBinding();
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(1, summary.divergences().size());
         assertEquals("POLICY_WITHOUT_RULE", summary.divergences().get(0).type());
@@ -115,7 +115,7 @@ class BarcodePolicyReconciliationServiceTest {
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("30")));
         stubAlertBinding();
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(1, summary.divergences().size());
         assertEquals("RULE_WITHOUT_POLICY", summary.divergences().get(0).type());
@@ -130,7 +130,7 @@ class BarcodePolicyReconciliationServiceTest {
         when(store.findAll()).thenReturn(List.of());
         when(rewardRuleReader.findAll()).thenReturn(List.of(rejected));
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(List.of(), summary.divergences());
         verifyNoInteractions(errorNotifierService);
@@ -145,7 +145,7 @@ class BarcodePolicyReconciliationServiceTest {
         when(rewardRuleReader.findAll()).thenReturn(List.of(refund));
         stubAlertBinding();
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(1, summary.divergences().size());
         assertEquals("STALE_POLICY", summary.divergences().get(0).type());
@@ -159,7 +159,7 @@ class BarcodePolicyReconciliationServiceTest {
         when(store.findAll()).thenReturn(List.of());
         when(rewardRuleReader.findAll()).thenReturn(List.of(refund));
 
-        BarcodePolicyReconciliationService.Summary summary = service.reconcile();
+        InitiativeRuleReconciliationService.Summary summary = service.reconcile();
 
         assertEquals(List.of(), summary.divergences());
         assertEquals(0, summary.discountRulesChecked());
@@ -168,13 +168,13 @@ class BarcodePolicyReconciliationServiceTest {
 
     private void stubAlertBinding() {
         when(kafkaConfiguration.getStream()).thenReturn(stream);
-        when(stream.getBindings()).thenReturn(Map.of(BarcodePolicyReconciliationService.ERRORS_BINDING, errorsBinding));
+        when(stream.getBindings()).thenReturn(Map.of(InitiativeRuleReconciliationService.ERRORS_BINDING, errorsBinding));
     }
 
-    private static BarcodePolicyDocument policy(BigDecimal percentage) {
-        return BarcodePolicyDocument.builder()
+    private static InitiativeRuleDocument policy(BigDecimal percentage) {
+        return InitiativeRuleDocument.builder()
                 .id(INITIATIVE_ID)
-                .policyVersion(BarcodePolicyDocument.POLICY_VERSION)
+                .policyVersion(InitiativeRuleDocument.POLICY_VERSION)
                 .rewardPercentage(percentage)
                 .beneficiaryType("NF")
                 .startDate(START)

@@ -1,6 +1,6 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoOperations;
@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Write/read access to the {@code payment_barcode_policy} collection.
+ * Write/read access to the {@code payment_initiative_rule} collection.
  *
  * <p>Upserts are keyed by {@code _id = initiativeId} and guarded by {@code sourceUpdateDate}:
  * an incoming document is applied only when the stored one is strictly older, so replays,
@@ -24,7 +24,7 @@ import java.util.Optional;
  */
 @Repository
 @RequiredArgsConstructor
-public class BarcodePolicyStore {
+public class InitiativeRuleStore {
 
     /** Outcome of an order-safe upsert. */
     public enum WriteOutcome {
@@ -36,12 +36,12 @@ public class BarcodePolicyStore {
 
     private final MongoOperations mongoOperations;
 
-    public Optional<BarcodePolicyDocument> findById(String initiativeId) {
-        return Optional.ofNullable(mongoOperations.findById(initiativeId, BarcodePolicyDocument.class));
+    public Optional<InitiativeRuleDocument> findById(String initiativeId) {
+        return Optional.ofNullable(mongoOperations.findById(initiativeId, InitiativeRuleDocument.class));
     }
 
-    public List<BarcodePolicyDocument> findAll() {
-        return mongoOperations.findAll(BarcodePolicyDocument.class);
+    public List<InitiativeRuleDocument> findAll() {
+        return mongoOperations.findAll(InitiativeRuleDocument.class);
     }
 
     /**
@@ -49,7 +49,7 @@ public class BarcodePolicyStore {
      *
      * @throws IllegalArgumentException when the document has no id or no source update date
      */
-    public WriteOutcome upsertOrderSafe(BarcodePolicyDocument incoming) {
+    public WriteOutcome upsertOrderSafe(InitiativeRuleDocument incoming) {
         Objects.requireNonNull(incoming, "incoming policy document is required");
         if (incoming.getId() == null || incoming.getId().isBlank()) {
             throw new IllegalArgumentException("policy document id is required");
@@ -59,7 +59,7 @@ public class BarcodePolicyStore {
         }
         Query older = Query.query(Criteria.where("_id").is(incoming.getId())
                 .and("sourceUpdateDate").lt(incoming.getSourceUpdateDate()));
-        var result = mongoOperations.updateFirst(older, fullSetUpdate(incoming), BarcodePolicyDocument.class);
+        var result = mongoOperations.updateFirst(older, fullSetUpdate(incoming), InitiativeRuleDocument.class);
         if (result.wasAcknowledged() && result.getMatchedCount() > 0) {
             return WriteOutcome.APPLIED;
         }
@@ -79,12 +79,12 @@ public class BarcodePolicyStore {
      */
     public boolean deleteById(String initiativeId) {
         var result = mongoOperations.remove(Query.query(Criteria.where("_id").is(initiativeId)),
-                BarcodePolicyDocument.class);
+                InitiativeRuleDocument.class);
         return result.wasAcknowledged() && result.getDeletedCount() > 0;
     }
 
     /** Full replacement of every projected field; the document is the single source for readers. */
-    private static Update fullSetUpdate(BarcodePolicyDocument document) {
+    private static Update fullSetUpdate(InitiativeRuleDocument document) {
         return new Update()
                 .set("policyVersion", document.getPolicyVersion())
                 .set("rewardPercentage", document.getRewardPercentage())

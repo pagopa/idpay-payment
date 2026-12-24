@@ -20,10 +20,10 @@ tags:
     description: "Delete initiative process"
   - name: "handleTimeout"
     description: "Handle schedulation and delete transaction after timeout"
-  - name: "barcodePolicyProjection"
-    description: "Project initiative rule updates into the Payment-owned barcode policy store"
-  - name: "barcodePolicyProjectionError"
-    description: "Barcode policy projection error"
+  - name: "initiativeRuleProjection"
+    description: "Project initiative rule updates into the Payment-owned initiative rule store"
+  - name: "initiativeRuleProjectionError"
+    description: "Initiative rule projection error"
 channels:
   payment-transaction-invoice-replaced:
     publish:
@@ -96,7 +96,7 @@ channels:
           topic: idpay-payment-timeout
       tags:
         - name: "handleTimeout"
-  payment-barcode-policy-rule-update:
+  payment-initiative-rule-update:
     subscribe:
       message:
         $ref: '#/components/messages/RuleUpdate'
@@ -104,8 +104,8 @@ channels:
         kafka:
           topic: idpay-rule-update
       tags:
-        - name: "barcodePolicyProjection"
-  payment-barcode-policy-rule-update-error:
+        - name: "initiativeRuleProjection"
+  payment-initiative-rule-update-error:
     publish:
       message:
         $ref: '#/components/messages/RuleUpdateError'
@@ -113,7 +113,7 @@ channels:
         kafka:
           topic: idpay-errors
       tags:
-        - name: "barcodePolicyProjectionError"
+        - name: "initiativeRuleProjectionError"
 components:
   messages:
     TransactionInvoiceReplaced:
@@ -387,7 +387,7 @@ components:
       contentType: application/json
       description: >-
         Receive initiative rule update information to project the Payment-owned
-        barcode policy store (payment_barcode_policy)
+        initiative rule store (payment_initiative_rule)
       summary: Information of initiative rule update
       payload:
         $ref: "https://raw.githubusercontent.com/pagopa/idpay-portal-welfare-backend-initiative/main/specs/asyncapi.yml#/components/schemas/RuleUpdate"
@@ -395,8 +395,8 @@ components:
       contentType: application/json
       description: >-
         An error occurred while projecting an initiative rule update into the
-        barcode policy store
-      summary: Informs of barcode policy projection error
+        initiative rule store
+      summary: Informs of initiative rule projection error
       headers:
         $ref: "#/components/schemas/ErrorQueueHeader"
       payload:
@@ -724,18 +724,18 @@ components:
         description:
           type: string
           description: Description of the error.
-          example: "[BARCODE_POLICY_PROJECTION] Initiative not representable"
+          example: "[INITIATIVE_RULE_PROJECTION] Initiative not representable"
         retryable:
           type: boolean
           description: Indicates whether the error is retryable or not.
         stacktrace:
           type: string
           description: The stack trace of the error.
-          example: "BarcodePolicyNotRepresentedException -> rewardRule must be a flat PERCENTAGE reward"
+          example: "InitiativeRuleNotRepresentedException -> rewardRule must be a flat PERCENTAGE reward"
         rootCauseClass:
           type: string
           description: The root cause class of the error.
-          example: "it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyNotRepresentedException"
+          example: "it.gov.pagopa.payment.service.initiativerule.InitiativeRuleNotRepresentedException"
         rootCauseMessage:
           type: string
           description: The root cause message of the error.

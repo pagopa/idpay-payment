@@ -3,7 +3,7 @@ package it.gov.pagopa.payment.service;
 import it.gov.pagopa.payment.dto.event.QueueCommandOperationDTO;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.repository.TransactionRepository;
-import it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyProjectionService;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleProjectionService;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,7 +30,7 @@ class ProcessConsumerServiceTest {
     @Mock
     private AuditUtilities auditUtilities;
     @Mock
-    private BarcodePolicyProjectionService barcodePolicyProjectionService;
+    private InitiativeRuleProjectionService initiativeRuleProjectionService;
     public static final String OPERATION_TYPE_DELETE_INITIATIVE = "DELETE_INITIATIVE";
     private static final String TRX_ID = "TRX_ID";
     private static final String INITIATIVE_ID = "INITIATIVE_ID";
@@ -39,7 +39,7 @@ class ProcessConsumerServiceTest {
     @BeforeEach
     void setUp() {
         processConsumerService = new ProcessConsumerServiceImpl(transactionRepository, auditUtilities,
-                barcodePolicyProjectionService, PAGE_SIZE, 1000);
+                initiativeRuleProjectionService, PAGE_SIZE, 1000);
     }
 
     @ParameterizedTest
@@ -87,7 +87,7 @@ class ProcessConsumerServiceTest {
     }
 
     @Test
-    void processCommand_deletesBarcodePolicyProjectionOnDeleteInitiative() {
+    void processCommand_deletesInitiativeRuleProjectionOnDeleteInitiative() {
         // Given
         final QueueCommandOperationDTO queueCommandOperationDTO = QueueCommandOperationDTO.builder()
                 .entityId(INITIATIVE_ID)
@@ -100,11 +100,11 @@ class ProcessConsumerServiceTest {
         processConsumerService.processCommand(queueCommandOperationDTO);
 
         // Then
-        verify(barcodePolicyProjectionService).handleInitiativeDeleted(INITIATIVE_ID);
+        verify(initiativeRuleProjectionService).handleInitiativeDeleted(INITIATIVE_ID);
     }
 
     @Test
-    void processCommand_doesNotTouchBarcodePolicyProjectionOnOtherOperations() {
+    void processCommand_doesNotTouchInitiativeRuleProjectionOnOtherOperations() {
         // Given
         final QueueCommandOperationDTO queueCommandOperationDTO = QueueCommandOperationDTO.builder()
                 .entityId(INITIATIVE_ID)
@@ -116,7 +116,7 @@ class ProcessConsumerServiceTest {
         processConsumerService.processCommand(queueCommandOperationDTO);
 
         // Then
-        verifyNoInteractions(barcodePolicyProjectionService);
+        verifyNoInteractions(initiativeRuleProjectionService);
     }
 
     private List<Transaction> createTransactionPage(){

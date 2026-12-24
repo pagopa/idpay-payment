@@ -1,4 +1,4 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.payment.model.RewardRule;
 import lombok.RequiredArgsConstructor;

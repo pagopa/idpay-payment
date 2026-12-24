@@ -1,6 +1,6 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import org.bson.Document;
 import org.bson.types.Decimal128;
 import org.bson.types.ObjectId;
@@ -31,7 +31,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * and {@code voucher_dinamico} (PF, 30%, dynamic voucher settings). The documents mirror the
  * shape {@code idpay-reward-calculator} writes to the shared {@code reward_rule} collection.
  */
-class RewardRuleDocument2BarcodePolicyMapperTest {
+class RewardRuleDocument2InitiativeRuleMapperTest {
 
     private static final String ELETTRO_ID = "68dd003ccce8c534d1da22bc";
     private static final String DECODER_ID = "69e0fa95e21efa516c7b8dec";
@@ -40,17 +40,17 @@ class RewardRuleDocument2BarcodePolicyMapperTest {
     private static final LocalDate END = LocalDate.of(2027, 8, 31);
     private static final Date UPDATE = Date.from(START.atStartOfDay(ZoneId.of("UTC")).toInstant());
 
-    private final RewardRuleDocument2BarcodePolicyMapper mapper = new RewardRuleDocument2BarcodePolicyMapper();
+    private final RewardRuleDocument2InitiativeRuleMapper mapper = new RewardRuleDocument2InitiativeRuleMapper();
 
     @Test
     void mapsBonusElettrodomesticiFixture() {
-        BarcodePolicyDocument document = mapper.map(rule(ELETTRO_ID, config(ELETTRO_ID)
+        InitiativeRuleDocument document = mapper.map(rule(ELETTRO_ID, config(ELETTRO_ID)
                 .append("beneficiaryBudgetCents", 20000L)
                 .append("rewardRule", reward("30"))
                 .append("trxRule", new Document())));
 
         assertEquals(ELETTRO_ID, document.getId());
-        assertEquals(BarcodePolicyDocument.POLICY_VERSION, document.getPolicyVersion());
+        assertEquals(InitiativeRuleDocument.POLICY_VERSION, document.getPolicyVersion());
         assertEquals(new BigDecimal("30"), document.getRewardPercentage());
         assertEquals("NF", document.getBeneficiaryType());
         assertEquals(START, document.getStartDate());
@@ -63,7 +63,7 @@ class RewardRuleDocument2BarcodePolicyMapperTest {
 
     @Test
     void mapsBonusDecoderFixtureWithTrxCountAndProductCaps() {
-        BarcodePolicyDocument document = mapper.map(rule(DECODER_ID, config(DECODER_ID)
+        InitiativeRuleDocument document = mapper.map(rule(DECODER_ID, config(DECODER_ID)
                 .append("beneficiaryBudgetCents", 7000L)
                 .append("productTypeBudgetCents", new Document("GTIN_30", 3000L).append("GTIN_70", 7000L))
                 .append("rewardRule", reward("70"))
@@ -81,7 +81,7 @@ class RewardRuleDocument2BarcodePolicyMapperTest {
 
     @Test
     void mapsVoucherDinamicoFixtureWithDynamicVoucherSettings() {
-        BarcodePolicyDocument document = mapper.map(rule(VOUCHER_ID, config(VOUCHER_ID)
+        InitiativeRuleDocument document = mapper.map(rule(VOUCHER_ID, config(VOUCHER_ID)
                 .append("beneficiaryType", "PF")
                 .append("beneficiaryBudgetCents", 4000L)
                 .append("rewardRule", reward("30"))
@@ -101,7 +101,7 @@ class RewardRuleDocument2BarcodePolicyMapperTest {
     @Test
     void mapsAnObjectIdKeyedDocument() {
         ObjectId objectId = new ObjectId();
-        BarcodePolicyDocument document = mapper.map(rule(objectId.toHexString(),
+        InitiativeRuleDocument document = mapper.map(rule(objectId.toHexString(),
                 config(objectId.toHexString()).append("rewardRule", reward("30")), null, objectId));
 
         assertEquals(objectId.toHexString(), document.getId());
@@ -111,7 +111,7 @@ class RewardRuleDocument2BarcodePolicyMapperTest {
     void ignoresUnknownSharedDocumentFields() {
         // Parity decision: the projection enforces the semantic contract, not a whitelist of field
         // names; unknown calculator/portal additions must not block the backfill.
-        BarcodePolicyDocument document = mapper.map(rule(ELETTRO_ID,
+        InitiativeRuleDocument document = mapper.map(rule(ELETTRO_ID,
                 config(ELETTRO_ID)
                         .append("rewardRule", reward("30"))
                         .append("trxRule", new Document())
@@ -124,12 +124,12 @@ class RewardRuleDocument2BarcodePolicyMapperTest {
 
     @Test
     void identifiesRefundInitiativesForSilentSkip() {
-        assertTrue(RewardRuleDocument2BarcodePolicyMapper.isRefund(
+        assertTrue(RewardRuleDocument2InitiativeRuleMapper.isRefund(
                 rule("refund-id", config("refund-id").append("initiativeRewardType", "REFUND")
                         .append("rewardRule", reward("30")))));
-        assertFalse(RewardRuleDocument2BarcodePolicyMapper.isRefund(
+        assertFalse(RewardRuleDocument2InitiativeRuleMapper.isRefund(
                 rule(ELETTRO_ID, config(ELETTRO_ID).append("rewardRule", reward("30")))));
-        assertFalse(RewardRuleDocument2BarcodePolicyMapper.isRefund(null));
+        assertFalse(RewardRuleDocument2InitiativeRuleMapper.isRefund(null));
     }
 
     @ParameterizedTest
@@ -140,8 +140,8 @@ class RewardRuleDocument2BarcodePolicyMapperTest {
                 .append("trxRule", new Document()));
         change.accept(rule);
 
-        BarcodePolicyNotRepresentedException exception =
-                assertThrows(BarcodePolicyNotRepresentedException.class, () -> mapper.map(rule));
+        InitiativeRuleNotRepresentedException exception =
+                assertThrows(InitiativeRuleNotRepresentedException.class, () -> mapper.map(rule));
         assertTrue(exception.getMessage().contains(expectedReason),
                 "expected reason containing '%s' but got '%s'".formatted(expectedReason, exception.getMessage()));
     }

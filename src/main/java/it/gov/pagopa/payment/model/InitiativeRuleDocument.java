@@ -14,8 +14,8 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 
 /**
- * Payment-owned projection of the barcode reward policy for one initiative, stored in
- * {@code payment_barcode_policy}. One document per initiative, keyed by {@code _id = initiativeId}.
+ * Payment-owned projection of the initiative rule Payment enforces, stored in
+ * {@code payment_initiative_rule}. One document per initiative, keyed by {@code _id = initiativeId}.
  *
  * <p>The document is written only by the projection pipeline (Kafka consumer on
  * {@code idpay-rule-update} and the backfill), which validates every field at write
@@ -34,8 +34,8 @@ import java.util.Map;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
-@Document(collection = "payment_barcode_policy")
-public class BarcodePolicyDocument {
+@Document(collection = "payment_initiative_rule")
+public class InitiativeRuleDocument {
 
     /** Only this projection version can be enforced; unknown versions fail explicitly at read time. */
     public static final int POLICY_VERSION = 1;

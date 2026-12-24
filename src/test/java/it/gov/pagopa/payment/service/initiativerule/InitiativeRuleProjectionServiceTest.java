@@ -1,8 +1,8 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.config.KafkaConfiguration;
 import it.gov.pagopa.payment.dto.event.RuleUpdateEventDTO;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,13 +29,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class BarcodePolicyProjectionServiceTest {
+class InitiativeRuleProjectionServiceTest {
 
     private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
     private static final OffsetDateTime UPDATE_DATE = OffsetDateTime.parse("2026-12-24T10:00:00+01:00");
 
     @Mock
-    private BarcodePolicyStore store;
+    private InitiativeRuleStore store;
     @Mock
     private PaymentErrorNotifierService errorNotifierService;
     @Mock
@@ -45,13 +45,13 @@ class BarcodePolicyProjectionServiceTest {
     @Mock
     private KafkaConfiguration.KafkaInfoDTO sourceBinding;
 
-    private BarcodePolicyProjectionService service;
+    private InitiativeRuleProjectionService service;
 
     @BeforeEach
     void setUp() {
         ObjectMapper objectMapper = new it.gov.pagopa.common.config.JsonConfig().objectMapper();
-        RuleUpdate2BarcodePolicyMapper mapper = new RuleUpdate2BarcodePolicyMapper();
-        service = new BarcodePolicyProjectionService(store, mapper, errorNotifierService, kafkaConfiguration,
+        RuleUpdate2InitiativeRuleMapper mapper = new RuleUpdate2InitiativeRuleMapper();
+        service = new InitiativeRuleProjectionService(store, mapper, errorNotifierService, kafkaConfiguration,
                 objectMapper);
     }
 
@@ -61,13 +61,13 @@ class BarcodePolicyProjectionServiceTest {
 
     @Test
     void projectsARepresentableDiscountEvent() {
-        when(store.upsertOrderSafe(any())).thenReturn(BarcodePolicyStore.WriteOutcome.APPLIED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
 
-        BarcodePolicyProjectionService.ProjectionOutcome outcome =
+        InitiativeRuleProjectionService.ProjectionOutcome outcome =
                 service.consume(raw(validDiscountEvent()));
 
-        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.PROJECTED, outcome);
-        var document = ArgumentCaptor.forClass(BarcodePolicyDocument.class);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.PROJECTED, outcome);
+        var document = ArgumentCaptor.forClass(InitiativeRuleDocument.class);
         verify(store).upsertOrderSafe(document.capture());
         assertEquals(INITIATIVE_ID, document.getValue().getId());
         assertEquals(new BigDecimal("30"), document.getValue().getRewardPercentage());
@@ -78,14 +78,14 @@ class BarcodePolicyProjectionServiceTest {
 
     @Test
     void replayOfTheSameEventIsIdempotentAtTheStore() {
-        when(store.upsertOrderSafe(any())).thenReturn(BarcodePolicyStore.WriteOutcome.APPLIED,
-                BarcodePolicyStore.WriteOutcome.IGNORED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED,
+                InitiativeRuleStore.WriteOutcome.IGNORED);
         String payload = validDiscountEvent();
 
         service.consume(raw(payload));
         service.consume(raw(payload));
 
-        var documents = ArgumentCaptor.forClass(BarcodePolicyDocument.class);
+        var documents = ArgumentCaptor.forClass(InitiativeRuleDocument.class);
         verify(store, times(2)).upsertOrderSafe(documents.capture());
         assertEquals(documents.getAllValues().get(0), documents.getAllValues().get(1));
     }
@@ -95,9 +95,9 @@ class BarcodePolicyProjectionServiceTest {
         String payload = validDiscountEvent().replace("\"DISCOUNT\"", "\"REFUND\"");
         when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
 
-        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
 
-        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.NOT_BARCODE_INITIATIVE, outcome);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.NOT_BARCODE_INITIATIVE, outcome);
         verify(store).deleteById(INITIATIVE_ID);
         verify(store, never()).upsertOrderSafe(any());
         verifyNoInteractions(errorNotifierService);
@@ -108,9 +108,9 @@ class BarcodePolicyProjectionServiceTest {
         String payload = validDiscountEvent().replace("\"enabled\": true", "\"enabled\": false");
         when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
 
-        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
 
-        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.DEACTIVATED, outcome);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.DEACTIVATED, outcome);
         verify(store).deleteById(INITIATIVE_ID);
         verifyNoInteractions(errorNotifierService);
     }
@@ -121,9 +121,9 @@ class BarcodePolicyProjectionServiceTest {
         when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
         String payload = validDiscountEvent().replace("\"PERCENTAGE\"", "\"ABSOLUTE\"");
 
-        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
 
-        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.REJECTED, outcome);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.REJECTED, outcome);
         verify(store).deleteById(INITIATIVE_ID);
         verify(store, never()).upsertOrderSafe(any());
         verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
@@ -134,9 +134,9 @@ class BarcodePolicyProjectionServiceTest {
         stubSourceBinding();
         String payload = validDiscountEvent().replace("\"DISCOUNT\"", "\"CASHBACK\"");
 
-        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
 
-        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.REJECTED, outcome);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.REJECTED, outcome);
         verify(store).deleteById(INITIATIVE_ID);
         verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
     }
@@ -145,9 +145,9 @@ class BarcodePolicyProjectionServiceTest {
     void alertsAndSkipsUnparseablePayloadsWithoutTouchingTheStore() {
         stubSourceBinding();
 
-        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw("{not-json"));
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw("{not-json"));
 
-        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.MALFORMED, outcome);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, outcome);
         verifyNoInteractions(store);
         verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
     }
@@ -157,9 +157,9 @@ class BarcodePolicyProjectionServiceTest {
         stubSourceBinding();
         String payload = validDiscountEvent().replace("\"" + INITIATIVE_ID + "\"", "\"\"");
 
-        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
 
-        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.MALFORMED, outcome);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, outcome);
         verifyNoInteractions(store);
         verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
     }
@@ -175,7 +175,7 @@ class BarcodePolicyProjectionServiceTest {
 
     private void stubSourceBinding() {
         when(kafkaConfiguration.getStream()).thenReturn(stream);
-        when(stream.getBindings()).thenReturn(Map.of(BarcodePolicyProjectionService.RULE_UPDATE_BINDING, sourceBinding));
+        when(stream.getBindings()).thenReturn(Map.of(InitiativeRuleProjectionService.RULE_UPDATE_BINDING, sourceBinding));
     }
 
     private static String validDiscountEvent() {

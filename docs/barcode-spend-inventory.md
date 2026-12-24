@@ -70,10 +70,10 @@ P00 made no code or interface changes.
 
 ## P02 inactive policy contract
 
-> **Update (barcode policy projection):** the read path described here is replaced by a
-> Payment-owned projection of `idpay-rule-update` into `payment_barcode_policy`; the whitelist
+> **Update (initiative rule projection):** the read path described here is replaced by a
+> Payment-owned projection of `idpay-rule-update` into `payment_initiative_rule`; the whitelist
 > decoding and the calculator DTO coupling are removed from `BarcodeRewardPolicyRepositoryImpl`.
-> See [barcode-policy-projection.md](barcode-policy-projection.md).
+> See [initiative-rule-projection.md](initiative-rule-projection.md).
 
 `BarcodeRewardPolicyRepository` reads `reward_rule` by initiative ID alongside the existing repository. It decodes the raw `initiativeConfig`, requiring a flat `PERCENTAGE` `RewardValueDTO`, a `DISCOUNT` initiative, and a published beneficiary type (`PF` or `NF`). The snapshot identity is `(initiativeId, updateDate)` from the same document read; `ruleVersion` is not a revision identifier. Missing or unsupported documents fail explicitly. Active temporal limits, other transaction predicates, and unfamiliar policy fields are not silently ignored.
 

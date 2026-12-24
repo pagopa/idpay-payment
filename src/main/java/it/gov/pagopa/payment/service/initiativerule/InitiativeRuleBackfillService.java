@@ -1,7 +1,7 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.config.KafkaConfiguration;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * One-shot backfill: projects every live initiative of the shared {@code reward_rule}
- * collection into {@code payment_barcode_policy} so the read path finds a policy document
+ * collection into {@code payment_initiative_rule} so the read path finds a policy document
  * for every initiative in use.
  *
  * <p>Direct projection from {@code reward_rule} is preferred over a portal republish: it needs no
@@ -27,7 +27,7 @@ import java.util.Map;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-public class BarcodePolicyBackfillService {
+public class InitiativeRuleBackfillService {
 
     static final String ERRORS_BINDING = "errors-out-0";
     private static final int MAX_DETAIL_ENTRIES = 100;
@@ -38,13 +38,13 @@ public class BarcodePolicyBackfillService {
     }
 
     private final RewardRuleDocumentReader rewardRuleReader;
-    private final RewardRuleDocument2BarcodePolicyMapper mapper;
-    private final BarcodePolicyStore store;
+    private final RewardRuleDocument2InitiativeRuleMapper mapper;
+    private final InitiativeRuleStore store;
     private final PaymentErrorNotifierService errorNotifierService;
     private final KafkaConfiguration kafkaConfiguration;
 
     public Summary backfill() {
-        log.info("[BARCODE_POLICY_BACKFILL] Starting backfill from reward_rule to payment_barcode_policy");
+        log.info("[INITIATIVE_RULE_BACKFILL] Starting backfill from reward_rule to payment_initiative_rule");
         List<Document> rules = rewardRuleReader.findAll();
         List<String> details = new ArrayList<>();
         int projected = 0;
@@ -53,33 +53,33 @@ public class BarcodePolicyBackfillService {
         int rejected = 0;
         for (Document rule : rules) {
             String initiativeId = RewardRuleDocumentReader.initiativeIdOf(rule);
-            if (RewardRuleDocument2BarcodePolicyMapper.isRefund(rule)) {
+            if (RewardRuleDocument2InitiativeRuleMapper.isRefund(rule)) {
                 skippedNotBarcode++;
                 continue;
             }
-            BarcodePolicyDocument document;
+            InitiativeRuleDocument document;
             try {
                 document = mapper.map(rule);
-            } catch (BarcodePolicyNotRepresentedException e) {
+            } catch (InitiativeRuleNotRepresentedException e) {
                 rejected++;
                 addDetail(details, "rejected %s: %s".formatted(initiativeId, e.getMessage()));
-                log.error("[BARCODE_POLICY_BACKFILL] Initiative {} is not representable: {}", initiativeId,
+                log.error("[INITIATIVE_RULE_BACKFILL] Initiative {} is not representable: {}", initiativeId,
                         e.getMessage());
                 alert(initiativeId, e.getMessage(), e);
                 continue;
             }
-            BarcodePolicyStore.WriteOutcome outcome = store.upsertOrderSafe(document);
-            if (outcome == BarcodePolicyStore.WriteOutcome.APPLIED) {
+            InitiativeRuleStore.WriteOutcome outcome = store.upsertOrderSafe(document);
+            if (outcome == InitiativeRuleStore.WriteOutcome.APPLIED) {
                 projected++;
             } else {
                 ignoredStale++;
             }
             addDetail(details, "%s %s (sourceUpdateDate=%s)".formatted(
-                    outcome == BarcodePolicyStore.WriteOutcome.APPLIED ? "projected" : "ignored-stale",
+                    outcome == InitiativeRuleStore.WriteOutcome.APPLIED ? "projected" : "ignored-stale",
                     initiativeId, document.getSourceUpdateDate()));
         }
         Summary summary = new Summary(rules.size(), projected, ignoredStale, skippedNotBarcode, rejected, details);
-        log.info("[BARCODE_POLICY_BACKFILL] Completed: scanned={}, projected={}, ignoredStale={}, "
+        log.info("[INITIATIVE_RULE_BACKFILL] Completed: scanned={}, projected={}, ignoredStale={}, "
                         + "skippedNotBarcode={}, rejected={}", summary.scanned(), summary.projected(),
                 summary.ignoredStale(), summary.skippedNotBarcode(), summary.rejected());
         return summary;
@@ -89,11 +89,11 @@ public class BarcodePolicyBackfillService {
         KafkaConfiguration.BaseKafkaInfoDTO errorsBinding =
                 kafkaConfiguration.getStream().getBindings().get(ERRORS_BINDING);
         var message = MessageBuilder.withPayload(Map.of(
-                "source", "BARCODE_POLICY_BACKFILL",
+                "source", "INITIATIVE_RULE_BACKFILL",
                 "initiativeId", String.valueOf(initiativeId),
                 "reason", String.valueOf(reason))).build();
         errorNotifierService.notify(errorsBinding, message,
-                "[BARCODE_POLICY_BACKFILL] Initiative not representable: " + reason, false, true, cause);
+                "[INITIATIVE_RULE_BACKFILL] Initiative not representable: " + reason, false, true, cause);
     }
 
     private static void addDetail(List<String> details, String detail) {

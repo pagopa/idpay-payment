@@ -15,10 +15,10 @@ import java.util.Map;
 /**
  * Payment-owned view of the portal {@code RuleUpdate} event published on {@code idpay-rule-update}
  * (see the portal {@code specs/asyncapi.yml} {@code RuleUpdate} schema). Only the fields Payment
- * needs to project the barcode policy are modeled; every other portal field is ignored on purpose.
+ * needs to project the initiative rule are modeled; every other portal field is ignored on purpose.
  *
  * <p>The projection validates the modeled contract at write time (see
- * {@code RuleUpdate2BarcodePolicyMapper}); fields that are not modeled cannot affect the
+ * {@code RuleUpdate2InitiativeRuleMapper}); fields that are not modeled cannot affect the
  * enforced policy.</p>
  */
 @Data

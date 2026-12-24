@@ -1,8 +1,8 @@
 package it.gov.pagopa.payment.controller;
 
-import it.gov.pagopa.payment.controller.payment.BarcodePolicyOpsControllerImpl;
-import it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyBackfillService;
-import it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyReconciliationService;
+import it.gov.pagopa.payment.controller.payment.InitiativeRuleOpsControllerImpl;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleBackfillService;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleReconciliationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
@@ -20,23 +20,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(value = BarcodePolicyOpsControllerImpl.class,
+@WebMvcTest(value = InitiativeRuleOpsControllerImpl.class,
         excludeAutoConfiguration = {UserDetailsServiceAutoConfiguration.class, SecurityAutoConfiguration.class})
 @AutoConfigureMockMvc(addFilters = false)
-class BarcodePolicyOpsControllerTest {
+class InitiativeRuleOpsControllerTest {
 
-    private static final String ENDPOINT = "/idpay/internal/payment/barcode-policies";
+    private static final String ENDPOINT = "/idpay/internal/payment/initiative-rules";
 
     @Autowired
     private MockMvc mockMvc;
     @MockitoBean
-    private BarcodePolicyBackfillService backfillService;
+    private InitiativeRuleBackfillService backfillService;
     @MockitoBean
-    private BarcodePolicyReconciliationService reconciliationService;
+    private InitiativeRuleReconciliationService reconciliationService;
 
     @Test
     void backfillReturnsTheRunSummary() throws Exception {
-        when(backfillService.backfill()).thenReturn(new BarcodePolicyBackfillService.Summary(
+        when(backfillService.backfill()).thenReturn(new InitiativeRuleBackfillService.Summary(
                 3, 2, 0, 1, 0, List.of("projected a", "projected b", "skipped")));
 
         mockMvc.perform(post(ENDPOINT + "/backfill"))
@@ -51,7 +51,7 @@ class BarcodePolicyOpsControllerTest {
 
     @Test
     void reconcileReturnsTheRunSummary() throws Exception {
-        when(reconciliationService.reconcile()).thenReturn(new BarcodePolicyReconciliationService.Summary(
+        when(reconciliationService.reconcile()).thenReturn(new InitiativeRuleReconciliationService.Summary(
                 2, 2, List.of()));
 
         mockMvc.perform(post(ENDPOINT + "/reconcile"))

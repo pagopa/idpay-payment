@@ -1,7 +1,7 @@
-package it.gov.pagopa.payment.service.barcodepolicy;
+package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.config.KafkaConfiguration;
-import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Reconciliation guard between the Payment-owned {@code payment_barcode_policy} projection and the
+ * Reconciliation guard between the Payment-owned {@code payment_initiative_rule} projection and the
  * shared {@code reward_rule} documents. Divergence between the two projections is the accepted
  * trade-off of the decoupling; this job detects it and alerts on the error topic instead of letting
  * a stale policy enforce silently.
@@ -30,7 +30,7 @@ import java.util.Objects;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-public class BarcodePolicyReconciliationService {
+public class InitiativeRuleReconciliationService {
 
     static final String ERRORS_BINDING = "errors-out-0";
     private static final int MAX_ALERT_DETAILS = 50;
@@ -44,14 +44,14 @@ public class BarcodePolicyReconciliationService {
     }
 
     private final RewardRuleDocumentReader rewardRuleReader;
-    private final RewardRuleDocument2BarcodePolicyMapper mapper;
-    private final BarcodePolicyStore store;
+    private final RewardRuleDocument2InitiativeRuleMapper mapper;
+    private final InitiativeRuleStore store;
     private final PaymentErrorNotifierService errorNotifierService;
     private final KafkaConfiguration kafkaConfiguration;
 
     public Summary reconcile() {
-        log.info("[BARCODE_POLICY_RECONCILIATION] Starting reconciliation between payment_barcode_policy and reward_rule");
-        Map<String, BarcodePolicyDocument> policies = new HashMap<>();
+        log.info("[INITIATIVE_RULE_RECONCILIATION] Starting reconciliation between payment_initiative_rule and reward_rule");
+        Map<String, InitiativeRuleDocument> policies = new HashMap<>();
         store.findAll().forEach(policy -> policies.put(policy.getId(), policy));
 
         Map<String, Document> rules = new HashMap<>();
@@ -63,40 +63,40 @@ public class BarcodePolicyReconciliationService {
         });
 
         List<Divergence> divergences = new ArrayList<>();
-        for (Map.Entry<String, BarcodePolicyDocument> entry : policies.entrySet()) {
+        for (Map.Entry<String, InitiativeRuleDocument> entry : policies.entrySet()) {
             reconcilePolicy(entry.getKey(), entry.getValue(), rules.get(entry.getKey()), divergences);
         }
         for (Map.Entry<String, Document> entry : rules.entrySet()) {
             if (!policies.containsKey(entry.getKey())
-                    && !RewardRuleDocument2BarcodePolicyMapper.isRefund(entry.getValue())) {
+                    && !RewardRuleDocument2InitiativeRuleMapper.isRefund(entry.getValue())) {
                 reconcileMissingPolicy(entry.getKey(), entry.getValue(), divergences);
             }
         }
 
         Summary summary = new Summary(policies.size(), (int) rules.values().stream()
-                .filter(rule -> !RewardRuleDocument2BarcodePolicyMapper.isRefund(rule)).count(), divergences);
+                .filter(rule -> !RewardRuleDocument2InitiativeRuleMapper.isRefund(rule)).count(), divergences);
         if (divergences.isEmpty()) {
-            log.info("[BARCODE_POLICY_RECONCILIATION] Completed without divergence: policies={}, discountRules={}",
+            log.info("[INITIATIVE_RULE_RECONCILIATION] Completed without divergence: policies={}, discountRules={}",
                     summary.policiesChecked(), summary.discountRulesChecked());
         } else {
-            log.error("[BARCODE_POLICY_RECONCILIATION] Completed with {} divergence(s): {}", divergences.size(),
+            log.error("[INITIATIVE_RULE_RECONCILIATION] Completed with {} divergence(s): {}", divergences.size(),
                     divergences.stream().limit(MAX_ALERT_DETAILS).toList());
             alert(divergences);
         }
         return summary;
     }
 
-    private void reconcilePolicy(String initiativeId, BarcodePolicyDocument policy, Document rule,
+    private void reconcilePolicy(String initiativeId, InitiativeRuleDocument policy, Document rule,
                                  List<Divergence> divergences) {
         if (rule == null) {
             divergences.add(new Divergence("POLICY_WITHOUT_RULE", initiativeId,
                     "policy document exists but the shared reward_rule document is missing"));
             return;
         }
-        BarcodePolicyDocument candidate;
+        InitiativeRuleDocument candidate;
         try {
             candidate = mapper.map(rule);
-        } catch (BarcodePolicyNotRepresentedException e) {
+        } catch (InitiativeRuleNotRepresentedException e) {
             divergences.add(new Divergence("STALE_POLICY", initiativeId,
                     "policy document exists but the shared rule is no longer representable: " + e.getMessage()));
             return;
@@ -110,7 +110,7 @@ public class BarcodePolicyReconciliationService {
     private void reconcileMissingPolicy(String initiativeId, Document rule, List<Divergence> divergences) {
         try {
             mapper.map(rule);
-        } catch (BarcodePolicyNotRepresentedException e) {
+        } catch (InitiativeRuleNotRepresentedException e) {
             // Intentionally not projected (or not representable): no policy document is the expected state.
             return;
         }
@@ -118,7 +118,7 @@ public class BarcodePolicyReconciliationService {
                 "representable DISCOUNT rule has no policy document (backfill gap or consumer lag)"));
     }
 
-    private static List<String> compare(BarcodePolicyDocument expected, BarcodePolicyDocument actual) {
+    private static List<String> compare(InitiativeRuleDocument expected, InitiativeRuleDocument actual) {
         List<String> differences = new ArrayList<>();
         comparePercentage(expected, actual, differences);
         compareValue(differences, "startDate", expected.getStartDate(), actual.getStartDate());
@@ -132,7 +132,7 @@ public class BarcodePolicyReconciliationService {
         return differences;
     }
 
-    private static void comparePercentage(BarcodePolicyDocument expected, BarcodePolicyDocument actual,
+    private static void comparePercentage(InitiativeRuleDocument expected, InitiativeRuleDocument actual,
                                           List<String> differences) {
         BigDecimal expectedPercentage = expected.getRewardPercentage();
         BigDecimal actualPercentage = actual.getRewardPercentage();
@@ -154,12 +154,12 @@ public class BarcodePolicyReconciliationService {
         KafkaConfiguration.BaseKafkaInfoDTO errorsBinding =
                 kafkaConfiguration.getStream().getBindings().get(ERRORS_BINDING);
         var message = MessageBuilder.withPayload(Map.of(
-                "source", "BARCODE_POLICY_RECONCILIATION",
+                "source", "INITIATIVE_RULE_RECONCILIATION",
                 "divergenceCount", divergences.size(),
                 "divergences", divergences.stream().limit(MAX_ALERT_DETAILS).toList())).build();
         errorNotifierService.notify(errorsBinding, message,
-                "[BARCODE_POLICY_RECONCILIATION] %d divergence(s) between payment_barcode_policy and reward_rule"
+                "[INITIATIVE_RULE_RECONCILIATION] %d divergence(s) between payment_initiative_rule and reward_rule"
                         .formatted(divergences.size()), false, true,
-                new IllegalStateException("Barcode policy reconciliation divergence"));
+                new IllegalStateException("Initiative rule reconciliation divergence"));
     }
 }
