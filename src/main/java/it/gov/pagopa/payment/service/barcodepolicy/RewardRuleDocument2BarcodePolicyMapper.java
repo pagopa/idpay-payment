@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Maps a shared {@code reward_rule} document (written by {@code idpay-reward-calculator}) to a
- * {@link BarcodePolicyDocument} for the pre-cutover backfill and the reconciliation comparison.
+ * {@link BarcodePolicyDocument} for the backfill and the reconciliation comparison.
  *
  * <p>This is the only place in the new pipeline that reads the shared document shape, and it is
  * deliberately kept outside the steady-state read path: it enforces the same representable

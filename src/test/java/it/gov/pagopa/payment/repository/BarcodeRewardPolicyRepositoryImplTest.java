@@ -30,8 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Read path of the cutover: a plain typed read of {@code payment_barcode_policy}. The error
- * semantics must stay identical to the pre-cutover reader (missing -&gt; "missing", unusable -&gt;
+ * Read path of the barcode reward policy: a plain typed read of {@code payment_barcode_policy}. The error
+ * semantics must stay identical to the previous reward_rule-based reader (missing -&gt; "missing", unusable -&gt;
  * "Unsupported ...", both {@link IllegalStateException} mapped by callers to
  * {@code 503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE}) and the snapshot identity keeps
  * {@code (initiativeId, updateDate)} from {@code sourceUpdateDate}.

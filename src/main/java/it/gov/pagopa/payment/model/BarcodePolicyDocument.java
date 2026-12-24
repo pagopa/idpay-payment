@@ -18,7 +18,7 @@ import java.util.Map;
  * {@code payment_barcode_policy}. One document per initiative, keyed by {@code _id = initiativeId}.
  *
  * <p>The document is written only by the projection pipeline (Kafka consumer on
- * {@code idpay-rule-update} and the pre-cutover backfill), which validates every field at write
+ * {@code idpay-rule-update} and the backfill), which validates every field at write
  * time. Readers ({@link it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository}) may still
  * re-validate defensively: a document that does not satisfy the contract is treated as unsupported,
  * never silently enforced.</p>

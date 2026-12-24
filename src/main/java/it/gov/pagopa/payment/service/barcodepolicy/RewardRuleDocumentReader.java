@@ -11,7 +11,7 @@ import java.util.List;
 
 /**
  * Read-only access to the shared {@code reward_rule} collection (written by
- * {@code idpay-reward-calculator}) as raw BSON documents. Used only by the pre-cutover backfill
+ * {@code idpay-reward-calculator}) as raw BSON documents. Used only by the backfill
  * and the reconciliation guard; the steady-state barcode read path never touches this collection.
  */
 @Component

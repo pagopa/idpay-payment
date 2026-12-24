@@ -1,10 +1,12 @@
 # Barcode policy projection — Payment-owned barcode reward rules
 
-**Status: implemented, cutover pending.** Decision of 2026-12-24: `idpay-payment` decouples from the
+**Status: implemented.** Decision of 2026-12-24: `idpay-payment` decouples from the
 reward calculator's rule model by **projecting** the portal initiative events into a
 Payment-owned collection instead of reading the shared, Drools-oriented `reward_rule` document.
 The portal + `idpay-rule-update` topic remain the single source of truth; Payment becomes the
-owner of the rules **it enforces**. `idpay-reward-calculator` is unchanged.
+owner of the rules **it enforces**. `idpay-reward-calculator` is unchanged. There is no
+read-source flag and no cutover: the system is not in production, and the first production
+release reads `payment_barcode_policy` directly.
 
 ## Why
 
@@ -22,7 +24,7 @@ represent — so any calculator schema change failed barcode authorization with
 ## The `payment_barcode_policy` collection
 
 One document per initiative, keyed by `_id = initiativeId`. Written only by the projection
-pipeline; read by the cutover read path and the reconciliation job.
+pipeline; read by the barcode policy read path and the reconciliation job.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -62,46 +64,41 @@ quarantined (no document + alert) when the portal publishes it. Initiative delet
 `idpay-commands` (`DELETE_INITIATIVE`): `ProcessConsumerServiceImpl` now also removes the policy
 document, mirroring the calculator's removal of the shared `reward_rule` document.
 
-The event `status` field is intentionally ignored (the pre-cutover reader never checked it);
+The event `status` field is intentionally ignored (the previous reader never checked it);
 unknown portal fields are ignored — the projection enforces the semantic contract, not a
 whitelist of field names. **A portal initiative-contract change to the modeled fields must be
-mirrored in `RuleUpdate2BarcodePolicyMapper`.** Once the read path is cut over, a calculator
-schema change no longer affects the policy evaluation path (reward percentage, period, caps,
-counts, beneficiary type); note that the voucher-settings readers (`BarCodeCreationServiceImpl`
-and friends) still read the shared document through Payment's own typed `RewardRule`/
-`InitiativeConfig` model — the policy document already carries the same voucher fields, so
-switching those readers over is the natural follow-up that would retire Payment's last reads
-of `reward_rule`.
+mirrored in `RuleUpdate2BarcodePolicyMapper`.** A calculator schema change no longer affects the
+policy evaluation path (reward percentage, period, caps, counts, beneficiary type); note that the
+voucher-settings readers (`BarCodeCreationServiceImpl` and friends) still read the shared document
+through Payment's own typed `RewardRule`/`InitiativeConfig` model — the policy document already
+carries the same voucher fields, so switching those readers over is the natural follow-up that
+would retire Payment's last reads of `reward_rule`.
 
 ## Read path and deployment ordering
 
-`BarcodeRewardPolicyRepository` has two implementations selected by
-`app.barcode-policy.read-source` (env `PAYMENT_BARCODE_POLICY_READ_SOURCE`):
+`BarcodeRewardPolicyRepositoryImpl` is the only read path: a plain typed read of
+`payment_barcode_policy` (no whitelist decoding, no calculator DTO references). There is no
+read-source flag and no cutover — the system is not in production, and the first production
+release ships with this read path directly.
 
-- `reward-rule` (**default**) — `RewardRuleBarcodePolicyRepository`, the pre-cutover reader of the
-  shared `reward_rule` document (deprecated rollback source, to be removed after the cutover is
-  stable);
-- `payment-policy` — `BarcodeRewardPolicyRepositoryImpl`, a plain typed read of
-  `payment_barcode_policy` (no whitelist decoding, no calculator DTO references).
-
-Error semantics are identical in both: missing policy → `IllegalStateException` ("missing");
-unusable policy → `IllegalStateException` ("Unsupported ..."); callers map both to
-`503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE`. The snapshot identity keeps
-`(initiativeId, updateDate)`, with `updateDate` from `sourceUpdateDate`.
+Error semantics are the ones barcode authorization already has: missing policy →
+`IllegalStateException` ("missing"); unusable policy → `IllegalStateException` ("Unsupported ...");
+callers map both to `503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE`. The snapshot identity
+keeps `(initiativeId, updateDate)`, with `updateDate` from `sourceUpdateDate`.
 
 **Deployment ordering (required):**
 
-1. Deploy this release (consumer + backfill + reconciliation + flag, default `reward-rule`).
-   Behavior is unchanged while the flag stays on `reward-rule`.
-2. Confirm the consumer group `idpay-rule-update-payment-consumer-group` is live and consuming.
-3. Run the backfill (`POST /idpay/internal/payment/barcode-policies/backfill`) — direct projection
+1. Deploy this release (consumer + backfill + reconciliation). The read path reads
+   `payment_barcode_policy` immediately.
+2. Run the backfill (`POST /idpay/internal/payment/barcode-policies/backfill`) — direct projection
    from the existing `reward_rule` documents (chosen over a portal republish: no portal access
-   needed, no coordinated republish of live initiatives, idempotent). Verify the summary and a
-   sample of real initiatives against the shared documents.
+   needed, no coordinated republish of live initiatives, idempotent). Until it completes,
+   initiatives without a policy document fail barcode authorization with the usual 503 (missing
+   policy) — acceptable outside production, so run the backfill right after the deploy. Verify
+   the summary and a sample of real initiatives against the shared documents.
+3. Confirm the consumer group `idpay-rule-update-payment-consumer-group` is live and consuming.
 4. Run the reconciliation (`POST /idpay/internal/payment/barcode-policies/reconcile`) and resolve
-   any divergence before the flip.
-5. Flip `PAYMENT_BARCODE_POLICY_READ_SOURCE=payment-policy` (rolling restart). Rollback = flip the
-   flag back; the legacy reader is untouched until removed.
+   any divergence, then keep it on a regular cadence.
 
 The consumer group starts at `latest` on purpose: history is covered by the backfill, and replaying
 the whole topic would resurrect policies of deleted initiatives (deletions travel on
@@ -157,9 +154,7 @@ evaluation itself is fully Payment-local and no longer depends on the calculator
 - `KAFKA_RULE_UPDATE_BROKER`/`KAFKA_RULE_UPDATE_TOPIC` from `idpay-eventhub-01`
   (`idpay_rule_update_topic`), same Event Hub namespace as the other rule-update consumers;
 - `KAFKA_RULE_UPDATE_SASL_JAAS_CONFIG=evh-idpay-rule-update-idpay-rule-update-consumer-jaas-config-idpay-01`
-  (same consumer policy as merchant/admissibility-assessor);
-- `PAYMENT_BARCODE_POLICY_READ_SOURCE=reward-rule` — flip to `payment-policy` at cutover (step 5
-  above).
+  (same consumer policy as merchant/admissibility-assessor).
 
 ## Assumptions worth reviewing
 
@@ -172,7 +167,7 @@ evaluation itself is fully Payment-local and no longer depends on the calculator
 - Backfill timestamps (`reward_rule.updateDate`, calculator save time) and live-projection
   timestamps (portal event `updateDate`) are different clocks; the ordering guard compares them
   as instants. The reconciliation job is the backstop for clock skew.
-- `trxCount.from` does not affect `maxAuthorizations` (unchanged from the pre-cutover reader).
+- `trxCount.from` does not affect `maxAuthorizations` (unchanged from the previous reward_rule-based reader).
 - The voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
   `RetrieveActiveBarcodeImpl`, `PdfServiceImpl`) still read `reward_rule` through Payment's typed
   `RewardRule`/`InitiativeConfig` model; the policy document already projects the same voucher

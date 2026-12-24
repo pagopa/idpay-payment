@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 public interface BarcodePolicyOpsController {
 
     /**
-     * One-shot pre-cutover backfill: projects every live initiative of the shared
+     * One-shot backfill: projects every live initiative of the shared
      * {@code reward_rule} collection into {@code payment_barcode_policy}. Idempotent and
      * order-safe; safe to re-run.
      */

@@ -14,8 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One-shot pre-cutover backfill: projects every live initiative of the shared {@code reward_rule}
- * collection into {@code payment_barcode_policy} so the read-path cutover finds a policy document
+ * One-shot backfill: projects every live initiative of the shared {@code reward_rule}
+ * collection into {@code payment_barcode_policy} so the read path finds a policy document
  * for every initiative in use.
  *
  * <p>Direct projection from {@code reward_rule} is preferred over a portal republish: it needs no
