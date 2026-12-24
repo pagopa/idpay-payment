@@ -1,0 +1,251 @@
+package it.gov.pagopa.payment.service.barcodepolicy;
+
+import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import org.bson.Document;
+import org.bson.types.Decimal128;
+import org.bson.types.ObjectId;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * Backfill mapper parity against the representative initiative fixtures of
+ * {@code idpay-functional-testing/be/settings.yaml}: {@code bonus_elettrodomestici} (NF, 30%,
+ * no trx predicates), {@code bonus_decoder} (NF, 70%, trxCount 1..2 exclusive, product caps)
+ * and {@code voucher_dinamico} (PF, 30%, dynamic voucher settings). The documents mirror the
+ * shape {@code idpay-reward-calculator} writes to the shared {@code reward_rule} collection.
+ */
+class RewardRuleDocument2BarcodePolicyMapperTest {
+
+    private static final String ELETTRO_ID = "68dd003ccce8c534d1da22bc";
+    private static final String DECODER_ID = "69e0fa95e21efa516c7b8dec";
+    private static final String VOUCHER_ID = "voucher_dinamico";
+    private static final LocalDate START = LocalDate.of(2026, 5, 27);
+    private static final LocalDate END = LocalDate.of(2027, 8, 31);
+    private static final Date UPDATE = Date.from(START.atStartOfDay(ZoneId.of("UTC")).toInstant());
+
+    private final RewardRuleDocument2BarcodePolicyMapper mapper = new RewardRuleDocument2BarcodePolicyMapper();
+
+    @Test
+    void mapsBonusElettrodomesticiFixture() {
+        BarcodePolicyDocument document = mapper.map(rule(ELETTRO_ID, config(ELETTRO_ID)
+                .append("beneficiaryBudgetCents", 20000L)
+                .append("rewardRule", reward("30"))
+                .append("trxRule", new Document())));
+
+        assertEquals(ELETTRO_ID, document.getId());
+        assertEquals(BarcodePolicyDocument.POLICY_VERSION, document.getPolicyVersion());
+        assertEquals(new BigDecimal("30"), document.getRewardPercentage());
+        assertEquals("NF", document.getBeneficiaryType());
+        assertEquals(START, document.getStartDate());
+        assertEquals(END, document.getEndDate());
+        assertEquals(20000L, document.getBeneficiaryBudgetCents());
+        assertNull(document.getProductCaps());
+        assertNull(document.getMaxAuthorizations());
+        assertEquals(UPDATE.toInstant(), document.getSourceUpdateDate().toInstant());
+    }
+
+    @Test
+    void mapsBonusDecoderFixtureWithTrxCountAndProductCaps() {
+        BarcodePolicyDocument document = mapper.map(rule(DECODER_ID, config(DECODER_ID)
+                .append("beneficiaryBudgetCents", 7000L)
+                .append("productTypeBudgetCents", new Document("GTIN_30", 3000L).append("GTIN_70", 7000L))
+                .append("rewardRule", reward("70"))
+                .append("trxRule", new Document()
+                        .append("rewardLimits", List.of())
+                        .append("trxCount", new Document("from", 1L).append("fromIncluded", true)
+                                .append("to", 2L).append("toIncluded", false)))));
+
+        assertEquals(new BigDecimal("70"), document.getRewardPercentage());
+        assertEquals("NF", document.getBeneficiaryType());
+        assertEquals(1L, document.getMaxAuthorizations());
+        assertEquals(Map.of("GTIN_30", 3000L, "GTIN_70", 7000L), document.getProductCaps());
+        assertEquals(7000L, document.getBeneficiaryBudgetCents());
+    }
+
+    @Test
+    void mapsVoucherDinamicoFixtureWithDynamicVoucherSettings() {
+        BarcodePolicyDocument document = mapper.map(rule(VOUCHER_ID, config(VOUCHER_ID)
+                .append("beneficiaryType", "PF")
+                .append("beneficiaryBudgetCents", 4000L)
+                .append("rewardRule", reward("30"))
+                .append("trxRule", new Document())
+                .append("dynamicVoucherEnabled", true)
+                .append("authorizationExpirationMinutes", 12)
+                .append("voucherDurationDays", 30)));
+
+        assertEquals("PF", document.getBeneficiaryType());
+        assertEquals(new BigDecimal("30"), document.getRewardPercentage());
+        assertEquals(true, document.getDynamicVoucherEnabled());
+        assertEquals(12, document.getAuthorizationExpirationMinutes());
+        assertEquals(30, document.getVoucherDurationDays());
+        assertNull(document.getMaxAuthorizations());
+    }
+
+    @Test
+    void mapsAnObjectIdKeyedDocument() {
+        ObjectId objectId = new ObjectId();
+        BarcodePolicyDocument document = mapper.map(rule(objectId.toHexString(),
+                config(objectId.toHexString()).append("rewardRule", reward("30")), null, objectId));
+
+        assertEquals(objectId.toHexString(), document.getId());
+    }
+
+    @Test
+    void ignoresUnknownSharedDocumentFields() {
+        // Parity decision: the projection enforces the semantic contract, not a whitelist of field
+        // names; unknown calculator/portal additions must not block the backfill.
+        BarcodePolicyDocument document = mapper.map(rule(ELETTRO_ID,
+                config(ELETTRO_ID)
+                        .append("rewardRule", reward("30"))
+                        .append("trxRule", new Document())
+                        .append("futureCalculatorField", "whatever"),
+                new Document("rule", "package x;").append("ruleVersion", "20230404").append("name", "n"),
+                ELETTRO_ID));
+
+        assertEquals(new BigDecimal("30"), document.getRewardPercentage());
+    }
+
+    @Test
+    void identifiesRefundInitiativesForSilentSkip() {
+        assertTrue(RewardRuleDocument2BarcodePolicyMapper.isRefund(
+                rule("refund-id", config("refund-id").append("initiativeRewardType", "REFUND")
+                        .append("rewardRule", reward("30")))));
+        assertFalse(RewardRuleDocument2BarcodePolicyMapper.isRefund(
+                rule(ELETTRO_ID, config(ELETTRO_ID).append("rewardRule", reward("30")))));
+        assertFalse(RewardRuleDocument2BarcodePolicyMapper.isRefund(null));
+    }
+
+    @ParameterizedTest
+    @MethodSource("rejectedRules")
+    void rejectsNonRepresentableSharedDocuments(Consumer<Document> change, String expectedReason) {
+        Document rule = rule(ELETTRO_ID, config(ELETTRO_ID)
+                .append("rewardRule", reward("30"))
+                .append("trxRule", new Document()));
+        change.accept(rule);
+
+        BarcodePolicyNotRepresentedException exception =
+                assertThrows(BarcodePolicyNotRepresentedException.class, () -> mapper.map(rule));
+        assertTrue(exception.getMessage().contains(expectedReason),
+                "expected reason containing '%s' but got '%s'".formatted(expectedReason, exception.getMessage()));
+    }
+
+    private static Stream<Arguments> rejectedRules() {
+        return Stream.of(
+                Arguments.of((Consumer<Document>) rule -> rule.remove("updateDate"), "updateDate"),
+                Arguments.of((Consumer<Document>) rule -> rule.remove("initiativeConfig"), "initiativeConfig"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("initiativeId", "different"),
+                        "must match the stored initiative id"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("initiativeRewardType", "REFUND"),
+                        "DISCOUNT"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).remove("initiativeRewardType"), "DISCOUNT"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("beneficiaryType", "PG"),
+                        "beneficiaryType must be PF or NF"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("beneficiaryType", "other"),
+                        "beneficiaryType must be PF or NF"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).remove("startDate"), "startDate"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).remove("endDate"), "endDate"),
+                Arguments.of((Consumer<Document>) rule -> {
+                    config(rule).put("startDate", bsonDate(END));
+                    config(rule).put("endDate", bsonDate(START));
+                }, "must not be after endDate"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("dailyThreshold", true),
+                        "dailyThreshold must be inactive"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("yearlyThreshold", "true"),
+                        "yearlyThreshold must be inactive"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).remove("rewardRule"), "rewardRule"),
+                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValueType", "ABSOLUTE"),
+                        "flat PERCENTAGE"),
+                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", "30"), "BSON decimal"),
+                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", Decimal128.NaN), "finite"),
+                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", Decimal128.parse("100.01")),
+                        "between 0 and 100"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("productTypeBudgetCents",
+                        new Document("GTIN_30", -1)), "BSON int64"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule",
+                        new Document("daysOfWeek", new Document())), "daysOfWeek"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule",
+                        new Document("threshold", new Document())), "threshold"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule",
+                        new Document("mccFilter", new Document())), "mccFilter"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule",
+                        new Document("rewardLimits", List.of(new Document("frequency", "DAILY")))), "rewardLimits"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule",
+                        new Document("rewardLimits", "not-a-list")), "rewardLimits must be a list"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule", new Document("trxCount",
+                        new Document("from", 1L).append("fromIncluded", true).append("to", 0L)
+                                .append("toIncluded", false))), "nonnegative maximum"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule", new Document("trxCount",
+                        new Document("from", 1L).append("fromIncluded", true).append("toIncluded", false))),
+                        "to must be a BSON int64"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule", new Document("trxCount",
+                        new Document("from", 1L).append("fromIncluded", true).append("to", 2L))), "toIncluded"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule", new Document("trxCount",
+                        new Document("from", 1L).append("to", 2L).append("toIncluded", false))), "fromIncluded"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("voucherDurationDays", "30"),
+                        "voucherDurationDays"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("dynamicVoucherEnabled", "true"),
+                        "dynamicVoucherEnabled"));
+    }
+
+    private static Document rule(String initiativeId, Document config) {
+        return rule(initiativeId, config, null, initiativeId);
+    }
+
+    private static Document rule(String initiativeId, Document config, Document topLevelOverrides, Object id) {
+        Document rule = new Document("_id", id)
+                .append("updateDate", UPDATE);
+        if (topLevelOverrides != null) {
+            topLevelOverrides.forEach(rule::append);
+        }
+        rule.append("initiativeConfig", config);
+        return rule;
+    }
+
+    private static Document config(Document rule) {
+        return rule.get("initiativeConfig", Document.class);
+    }
+
+    private static Document config(String initiativeId) {
+        return new Document("initiativeId", initiativeId)
+                .append("initiativeName", "Fixture")
+                .append("initiativeRewardType", "DISCOUNT")
+                .append("beneficiaryType", "NF")
+                .append("startDate", bsonDate(START))
+                .append("endDate", bsonDate(END))
+                .append("dailyThreshold", false)
+                .append("weeklyThreshold", false)
+                .append("monthlyThreshold", false)
+                .append("yearlyThreshold", false);
+    }
+
+    private static Document reward(String value) {
+        return new Document("_class", "it.gov.pagopa.reward.dto.rule.reward.RewardValueDTO")
+                .append("rewardValueType", "PERCENTAGE")
+                .append("rewardValue", Decimal128.parse(value));
+    }
+
+    private static Document reward(Document rule) {
+        return config(rule).get("rewardRule", Document.class);
+    }
+
+    private static Date bsonDate(LocalDate date) {
+        return Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant());
+    }
+}

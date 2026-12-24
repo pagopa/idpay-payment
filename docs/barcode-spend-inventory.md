@@ -70,6 +70,12 @@ P00 made no code or interface changes.
 
 ## P02 inactive policy contract
 
+> **Update (barcode policy projection):** the read path described here is being replaced by a
+> Payment-owned projection of `idpay-rule-update` into `payment_barcode_policy`; the whitelist
+> decoding and the calculator DTO coupling are removed from `BarcodeRewardPolicyRepositoryImpl`
+> behind the `app.barcode-policy.read-source` flag (default keeps this behaviour until the
+> cutover). See [barcode-policy-projection.md](barcode-policy-projection.md).
+
 `BarcodeRewardPolicyRepository` reads `reward_rule` by initiative ID alongside the existing repository. It decodes the raw `initiativeConfig`, requiring a flat `PERCENTAGE` `RewardValueDTO`, a `DISCOUNT` initiative, and a published beneficiary type (`PF` or `NF`). The snapshot identity is `(initiativeId, updateDate)` from the same document read; `ruleVersion` is not a revision identifier. Missing or unsupported documents fail explicitly. Active temporal limits, other transaction predicates, and unfamiliar policy fields are not silently ignored.
 
 `BarcodeRewardEvaluator` takes the policy, eligible cents, the already-enriched product type (if any), a beneficiary budget snapshot, and a voucher with its effective cap. One evaluation path applies the initiative's optional product caps and maximum successful authorizations per beneficiary, regardless of how the voucher cap was selected. A published `trxCount` must define an upper bound and cannot use a lower bound to skip an authorization. At issuance, the effective voucher cap is the user-selected cap or, if omitted, the then-available beneficiary budget. At evaluation, the reward is limited by the calculated amount, current beneficiary balance, configured product cap, and voucher cap. The evaluator distinguishes a rounded-zero rejection from a positive reward capped to zero, and a count rejection from an invalid product. It returns the outcome and reward before and after caps without reserving or writing anything.

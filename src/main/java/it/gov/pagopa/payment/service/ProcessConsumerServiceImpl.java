@@ -3,6 +3,7 @@ package it.gov.pagopa.payment.service;
 import it.gov.pagopa.payment.dto.event.QueueCommandOperationDTO;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.repository.TransactionRepository;
+import it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyProjectionService;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 public class ProcessConsumerServiceImpl implements ProcessConsumerService{
     private final TransactionRepository transactionRepository;
     private final AuditUtilities auditUtilities;
+    private final BarcodePolicyProjectionService barcodePolicyProjectionService;
 
     private final int pageSize;
 
@@ -24,11 +26,13 @@ public class ProcessConsumerServiceImpl implements ProcessConsumerService{
 
     public ProcessConsumerServiceImpl(TransactionRepository transactionRepository,
                                       AuditUtilities auditUtilities,
+                                      BarcodePolicyProjectionService barcodePolicyProjectionService,
                                       @Value("${app.delete.paginationSize}") int pageSize,
                                       @Value("${app.delete.delayTime}") long delay) {
 
         this.transactionRepository = transactionRepository;
         this.auditUtilities = auditUtilities;
+        this.barcodePolicyProjectionService = barcodePolicyProjectionService;
         this.pageSize = pageSize;
         this.delay = delay;
     }
@@ -36,6 +40,9 @@ public class ProcessConsumerServiceImpl implements ProcessConsumerService{
     @Override
     public void processCommand(QueueCommandOperationDTO queueCommandOperationDTO) {
         if (("DELETE_INITIATIVE").equals(queueCommandOperationDTO.getOperationType())) {
+            // Mirror the calculator's removal of the shared reward_rule document: drop the
+            // Payment-owned barcode policy projection of the cancelled initiative.
+            barcodePolicyProjectionService.handleInitiativeDeleted(queueCommandOperationDTO.getEntityId());
             long startTime = System.currentTimeMillis();
 
             List<Transaction> deletedTrx = new ArrayList<>();

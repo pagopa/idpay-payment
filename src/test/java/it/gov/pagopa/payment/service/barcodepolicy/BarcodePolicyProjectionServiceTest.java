@@ -1,0 +1,207 @@
+package it.gov.pagopa.payment.service.barcodepolicy;
+
+import it.gov.pagopa.common.config.KafkaConfiguration;
+import it.gov.pagopa.payment.dto.event.RuleUpdateEventDTO;
+import it.gov.pagopa.payment.model.BarcodePolicyDocument;
+import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.support.MessageBuilder;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class BarcodePolicyProjectionServiceTest {
+
+    private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
+    private static final OffsetDateTime UPDATE_DATE = OffsetDateTime.parse("2026-12-24T10:00:00+01:00");
+
+    @Mock
+    private BarcodePolicyStore store;
+    @Mock
+    private PaymentErrorNotifierService errorNotifierService;
+    @Mock
+    private KafkaConfiguration kafkaConfiguration;
+    @Mock
+    private KafkaConfiguration.Stream stream;
+    @Mock
+    private KafkaConfiguration.KafkaInfoDTO sourceBinding;
+
+    private BarcodePolicyProjectionService service;
+
+    @BeforeEach
+    void setUp() {
+        ObjectMapper objectMapper = new it.gov.pagopa.common.config.JsonConfig().objectMapper();
+        RuleUpdate2BarcodePolicyMapper mapper = new RuleUpdate2BarcodePolicyMapper();
+        service = new BarcodePolicyProjectionService(store, mapper, errorNotifierService, kafkaConfiguration,
+                objectMapper);
+    }
+
+    private Message<String> raw(String payload) {
+        return MessageBuilder.withPayload(payload).build();
+    }
+
+    @Test
+    void projectsARepresentableDiscountEvent() {
+        when(store.upsertOrderSafe(any())).thenReturn(BarcodePolicyStore.WriteOutcome.APPLIED);
+
+        BarcodePolicyProjectionService.ProjectionOutcome outcome =
+                service.consume(raw(validDiscountEvent()));
+
+        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.PROJECTED, outcome);
+        var document = ArgumentCaptor.forClass(BarcodePolicyDocument.class);
+        verify(store).upsertOrderSafe(document.capture());
+        assertEquals(INITIATIVE_ID, document.getValue().getId());
+        assertEquals(new BigDecimal("30"), document.getValue().getRewardPercentage());
+        assertEquals("NF", document.getValue().getBeneficiaryType());
+        assertEquals(UPDATE_DATE, document.getValue().getSourceUpdateDate());
+        verifyNoInteractions(errorNotifierService);
+    }
+
+    @Test
+    void replayOfTheSameEventIsIdempotentAtTheStore() {
+        when(store.upsertOrderSafe(any())).thenReturn(BarcodePolicyStore.WriteOutcome.APPLIED,
+                BarcodePolicyStore.WriteOutcome.IGNORED);
+        String payload = validDiscountEvent();
+
+        service.consume(raw(payload));
+        service.consume(raw(payload));
+
+        var documents = ArgumentCaptor.forClass(BarcodePolicyDocument.class);
+        verify(store, times(2)).upsertOrderSafe(documents.capture());
+        assertEquals(documents.getAllValues().get(0), documents.getAllValues().get(1));
+    }
+
+    @Test
+    void skipsRefundInitiativesAndRemovesAnyStalePolicyWithoutAlerting() {
+        String payload = validDiscountEvent().replace("\"DISCOUNT\"", "\"REFUND\"");
+        when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
+
+        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.NOT_BARCODE_INITIATIVE, outcome);
+        verify(store).deleteById(INITIATIVE_ID);
+        verify(store, never()).upsertOrderSafe(any());
+        verifyNoInteractions(errorNotifierService);
+    }
+
+    @Test
+    void deactivatesThePolicyWhenTheInitiativeIsDisabled() {
+        String payload = validDiscountEvent().replace("\"enabled\": true", "\"enabled\": false");
+        when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
+
+        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.DEACTIVATED, outcome);
+        verify(store).deleteById(INITIATIVE_ID);
+        verifyNoInteractions(errorNotifierService);
+    }
+
+    @Test
+    void rejectsNonRepresentableContentWithAnAlertAndRemovesTheStalePolicy() {
+        stubSourceBinding();
+        when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
+        String payload = validDiscountEvent().replace("\"PERCENTAGE\"", "\"ABSOLUTE\"");
+
+        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.REJECTED, outcome);
+        verify(store).deleteById(INITIATIVE_ID);
+        verify(store, never()).upsertOrderSafe(any());
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void rejectsAnUnknownRewardTypeLikeUnrepresentableContent() {
+        stubSourceBinding();
+        String payload = validDiscountEvent().replace("\"DISCOUNT\"", "\"CASHBACK\"");
+
+        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.REJECTED, outcome);
+        verify(store).deleteById(INITIATIVE_ID);
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void alertsAndSkipsUnparseablePayloadsWithoutTouchingTheStore() {
+        stubSourceBinding();
+
+        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw("{not-json"));
+
+        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.MALFORMED, outcome);
+        verifyNoInteractions(store);
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void alertsAndKeepsTheLastGoodProjectionForEnvelopeWithoutIdentity() {
+        stubSourceBinding();
+        String payload = validDiscountEvent().replace("\"" + INITIATIVE_ID + "\"", "\"\"");
+
+        BarcodePolicyProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(BarcodePolicyProjectionService.ProjectionOutcome.MALFORMED, outcome);
+        verifyNoInteractions(store);
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void deletesThePolicyOnTheInitiativeDeletionCommand() {
+        when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
+
+        service.handleInitiativeDeleted(INITIATIVE_ID);
+
+        verify(store).deleteById(INITIATIVE_ID);
+    }
+
+    private void stubSourceBinding() {
+        when(kafkaConfiguration.getStream()).thenReturn(stream);
+        when(stream.getBindings()).thenReturn(Map.of(BarcodePolicyProjectionService.RULE_UPDATE_BINDING, sourceBinding));
+    }
+
+    private static String validDiscountEvent() {
+        return """
+                {
+                  "initiativeId": "%s",
+                  "initiativeName": "Bonus Elettrodomestici",
+                  "organizationId": "organization",
+                  "updateDate": "2026-12-24T10:00:00+01:00",
+                  "status": "PUBLISHED",
+                  "enabled": true,
+                  "initiativeRewardType": "DISCOUNT",
+                  "general": {
+                    "beneficiaryType": "NF",
+                    "beneficiaryBudgetCents": 20000,
+                    "startDate": "2026-05-01",
+                    "endDate": "2026-12-31",
+                    "voucherDurationDays": 30
+                  },
+                  "rewardRule": {
+                    "_type": "rewardValue",
+                    "rewardValueType": "PERCENTAGE",
+                    "rewardValue": 30
+                  },
+                  "trxRule": {}
+                }
+                """.formatted(INITIATIVE_ID);
+    }
+}

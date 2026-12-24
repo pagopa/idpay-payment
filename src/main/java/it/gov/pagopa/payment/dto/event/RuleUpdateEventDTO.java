@@ -1,0 +1,114 @@
+package it.gov.pagopa.payment.dto.event;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Payment-owned view of the portal {@code RuleUpdate} event published on {@code idpay-rule-update}
+ * (see the portal {@code specs/asyncapi.yml} {@code RuleUpdate} schema). Only the fields Payment
+ * needs to project the barcode policy are modeled; every other portal field is ignored on purpose.
+ *
+ * <p>The projection validates the modeled contract at write time (see
+ * {@code RuleUpdate2BarcodePolicyMapper}); fields that are not modeled cannot affect the
+ * enforced policy.</p>
+ */
+@Data
+@Builder
+@AllArgsConstructor
+@NoArgsConstructor
+public class RuleUpdateEventDTO {
+
+    private String initiativeId;
+    private String initiativeName;
+    private String organizationId;
+
+    /** Portal update date of the initiative rule; feeds {@code sourceUpdateDate} and ordering guards. */
+    private OffsetDateTime updateDate;
+
+    /** Initiative lifecycle status (e.g. {@code PUBLISHED}); informational for the projection. */
+    private String status;
+
+    /** {@code false} when the initiative was removed before publication; deactivates the policy. */
+    private Boolean enabled;
+
+    /** {@code DISCOUNT} or {@code REFUND}; only DISCOUNT initiatives are projected. */
+    private String initiativeRewardType;
+
+    private General general;
+
+    private RewardRulePayload rewardRule;
+
+    private TrxRulePayload trxRule;
+
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class General {
+        private String beneficiaryType;
+        private Long beneficiaryBudgetCents;
+        private Map<String, Long> productTypeBudgetCents;
+        private LocalDate startDate;
+        private LocalDate endDate;
+        private Integer voucherDurationDays;
+        private Boolean dynamicVoucherEnabled;
+        private Integer authorizationExpirationMinutes;
+        private String pdfVoucherTemplate;
+        private String pdfLogoURL;
+    }
+
+    /** Flat reward value variant; the reward-groups variant is detected by missing fields and rejected. */
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class RewardRulePayload {
+        @JsonProperty("_type")
+        private String type;
+        /** {@code PERCENTAGE} or {@code ABSOLUTE}; only {@code PERCENTAGE} is representable. */
+        private String rewardValueType;
+        private BigDecimal rewardValue;
+    }
+
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class TrxRulePayload {
+        private TrxCount trxCount;
+        /** Presence of any of these predicates makes the initiative non-representable. */
+        private Object daysOfWeek;
+        private Object threshold;
+        private Object mccFilter;
+        private List<RewardLimitPayload> rewardLimits;
+    }
+
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class TrxCount {
+        private Long from;
+        private Boolean fromIncluded;
+        private Long to;
+        private Boolean toIncluded;
+    }
+
+    @Data
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class RewardLimitPayload {
+        private String frequency;
+        private Long rewardLimitCents;
+    }
+}

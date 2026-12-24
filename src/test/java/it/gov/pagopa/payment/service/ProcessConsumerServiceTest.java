@@ -3,8 +3,10 @@ package it.gov.pagopa.payment.service;
 import it.gov.pagopa.payment.dto.event.QueueCommandOperationDTO;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.repository.TransactionRepository;
+import it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyProjectionService;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -27,6 +29,8 @@ class ProcessConsumerServiceTest {
     private TransactionRepository transactionRepository;
     @Mock
     private AuditUtilities auditUtilities;
+    @Mock
+    private BarcodePolicyProjectionService barcodePolicyProjectionService;
     public static final String OPERATION_TYPE_DELETE_INITIATIVE = "DELETE_INITIATIVE";
     private static final String TRX_ID = "TRX_ID";
     private static final String INITIATIVE_ID = "INITIATIVE_ID";
@@ -34,7 +38,8 @@ class ProcessConsumerServiceTest {
 
     @BeforeEach
     void setUp() {
-        processConsumerService = new ProcessConsumerServiceImpl(transactionRepository,auditUtilities,PAGE_SIZE, 1000);
+        processConsumerService = new ProcessConsumerServiceImpl(transactionRepository, auditUtilities,
+                barcodePolicyProjectionService, PAGE_SIZE, 1000);
     }
 
     @ParameterizedTest
@@ -79,6 +84,39 @@ class ProcessConsumerServiceTest {
                 Arguments.of(OPERATION_TYPE_DELETE_INITIATIVE, 2),
                 Arguments.of("OPERATION_TYPE_TEST", 0)
         );
+    }
+
+    @Test
+    void processCommand_deletesBarcodePolicyProjectionOnDeleteInitiative() {
+        // Given
+        final QueueCommandOperationDTO queueCommandOperationDTO = QueueCommandOperationDTO.builder()
+                .entityId(INITIATIVE_ID)
+                .operationType(OPERATION_TYPE_DELETE_INITIATIVE)
+                .operationTime(LocalDateTime.now(ZoneId.of("Europe/Rome")).minusMinutes(5))
+                .build();
+        when(transactionRepository.deletePaged(INITIATIVE_ID, PAGE_SIZE)).thenReturn(List.of());
+
+        // When
+        processConsumerService.processCommand(queueCommandOperationDTO);
+
+        // Then
+        verify(barcodePolicyProjectionService).handleInitiativeDeleted(INITIATIVE_ID);
+    }
+
+    @Test
+    void processCommand_doesNotTouchBarcodePolicyProjectionOnOtherOperations() {
+        // Given
+        final QueueCommandOperationDTO queueCommandOperationDTO = QueueCommandOperationDTO.builder()
+                .entityId(INITIATIVE_ID)
+                .operationType("OPERATION_TYPE_TEST")
+                .operationTime(LocalDateTime.now(ZoneId.of("Europe/Rome")).minusMinutes(5))
+                .build();
+
+        // When
+        processConsumerService.processCommand(queueCommandOperationDTO);
+
+        // Then
+        verifyNoInteractions(barcodePolicyProjectionService);
     }
 
     private List<Transaction> createTransactionPage(){

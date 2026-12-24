@@ -20,6 +20,10 @@ tags:
     description: "Delete initiative process"
   - name: "handleTimeout"
     description: "Handle schedulation and delete transaction after timeout"
+  - name: "barcodePolicyProjection"
+    description: "Project initiative rule updates into the Payment-owned barcode policy store"
+  - name: "barcodePolicyProjectionError"
+    description: "Barcode policy projection error"
 channels:
   payment-transaction-invoice-replaced:
     publish:
@@ -92,6 +96,24 @@ channels:
           topic: idpay-payment-timeout
       tags:
         - name: "handleTimeout"
+  payment-barcode-policy-rule-update:
+    subscribe:
+      message:
+        $ref: '#/components/messages/RuleUpdate'
+      bindings:
+        kafka:
+          topic: idpay-rule-update
+      tags:
+        - name: "barcodePolicyProjection"
+  payment-barcode-policy-rule-update-error:
+    publish:
+      message:
+        $ref: '#/components/messages/RuleUpdateError'
+      bindings:
+        kafka:
+          topic: idpay-errors
+      tags:
+        - name: "barcodePolicyProjectionError"
 components:
   messages:
     TransactionInvoiceReplaced:
@@ -361,6 +383,24 @@ components:
         type: string
         description: transaction id
         example: "79d00240-5171-481a-8c96-76ddfe946573_BARCODE_1712811935281"
+    RuleUpdate:
+      contentType: application/json
+      description: >-
+        Receive initiative rule update information to project the Payment-owned
+        barcode policy store (payment_barcode_policy)
+      summary: Information of initiative rule update
+      payload:
+        $ref: "https://raw.githubusercontent.com/pagopa/idpay-portal-welfare-backend-initiative/main/specs/asyncapi.yml#/components/schemas/RuleUpdate"
+    RuleUpdateError:
+      contentType: application/json
+      description: >-
+        An error occurred while projecting an initiative rule update into the
+        barcode policy store
+      summary: Informs of barcode policy projection error
+      headers:
+        $ref: "#/components/schemas/ErrorQueueHeader"
+      payload:
+        $ref: "https://raw.githubusercontent.com/pagopa/idpay-portal-welfare-backend-initiative/main/specs/asyncapi.yml#/components/schemas/RuleUpdate"
 
 
 
@@ -654,3 +694,49 @@ components:
           type: string
         docNumber:
           type: string
+    ErrorQueueHeader:
+      type: object
+      properties:
+        key:
+          type: string
+          description: "message key"
+          example: "bcf3651c-d2d3-4998-81a9-5f24302ab674"
+        applicationName:
+          type: string
+          description: The name of the application that generated the error.
+          example: "idpay-payment"
+        group:
+          type: string
+          description: The Kafka group to which the error message belongs.
+          example: "idpay-rule-update-payment-consumer-group"
+        srcType:
+          type: string
+          description: The type of the source of the error message.
+          example: "kafka"
+        srcServer:
+          type: string
+          description: The source server of the error message.
+          example: cstar-u-idpay-evh-ns-01.servicebus.windows.net:9093
+        srcTopic:
+          type: string
+          description: The Kafka topic of the source of the error message.
+          example: idpay-rule-update
+        description:
+          type: string
+          description: Description of the error.
+          example: "[BARCODE_POLICY_PROJECTION] Initiative not representable"
+        retryable:
+          type: boolean
+          description: Indicates whether the error is retryable or not.
+        stacktrace:
+          type: string
+          description: The stack trace of the error.
+          example: "BarcodePolicyNotRepresentedException -> rewardRule must be a flat PERCENTAGE reward"
+        rootCauseClass:
+          type: string
+          description: The root cause class of the error.
+          example: "it.gov.pagopa.payment.service.barcodepolicy.BarcodePolicyNotRepresentedException"
+        rootCauseMessage:
+          type: string
+          description: The root cause message of the error.
+          example: "rewardRule must be a flat PERCENTAGE reward"
