@@ -54,7 +54,7 @@ Outcomes per event:
 | Outcome | Condition | Effect |
 | --- | --- | --- |
 | `PROJECTED` | representable DISCOUNT initiative | order-safe upsert |
-| `NOT_BARCODE_INITIATIVE` | `REFUND` initiative | nothing projected; any stale policy document removed (a DISCOUNT→REFUND switch must not keep enforcing an old policy); no alert |
+| `REFUND_INITIATIVE` | `REFUND` initiative | nothing projected; any stale policy document removed (a DISCOUNT→REFUND switch must not keep enforcing an old policy); no alert |
 | `DEACTIVATED` | `enabled: false` | policy document removed; no alert (deliberate portal action) |
 | `REJECTED` | identified initiative Payment cannot represent (non-`PERCENTAGE`/reward-groups rule, missing `rewardValue`, out-of-range percentage, `PG`/missing beneficiary type, missing/unordered dates, `daysOfWeek`/`threshold`/`mccFilter`/non-empty `rewardLimits` predicates, invalid `trxCount`, invalid product caps, unknown reward type) | alert on `idpay-errors` + removal of any stale policy document, so an unusable initiative fails loudly at spend time (`503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE`) instead of enforcing stale rules |
 | `MALFORMED` | payload unparseable or missing identity/core sections (`initiativeId`, `updateDate`, `general`, `rewardRule`) | alert on `idpay-errors`; the last known good projection is kept (an untrusted event must not destroy good state) |
@@ -124,10 +124,13 @@ Internal ops routes (same exposure model as the other `/idpay/internal` routes �
 in-cluster/VPN, no per-caller credential):
 
 - `POST /idpay/internal/payment/initiative-rules/backfill` — projects every live initiative of
-  `reward_rule` into `payment_initiative_rule`; returns `{scanned, projected, ignoredStale,
-  skippedNotBarcode, rejected, details}`. REFUND documents are skipped silently; non-representable
-  DISCOUNT documents are alerted on `idpay-errors` and reported in the summary. Idempotent,
-  safe to re-run.
+  `reward_rule` into `payment_initiative_rule`; returns `{scanned, projected, skippedRefund,
+  rejected, rejections}`. REFUND documents are skipped silently; non-representable DISCOUNT
+  documents are reported in the `rejections` list — not alerted: the backfill is an
+  operator-initiated one-shot whose HTTP response is the report, and the live consumer's
+  publish-time alert remains the alerting mechanism. Numeric fields are coerced from any BSON
+  number representation; dates are expected as BSON datetimes (what the calculator's Spring Data
+  mapping writes). Idempotent, safe to re-run.
 - `POST /idpay/internal/payment/initiative-rules/reconcile` — compares the DISCOUNT initiatives
   across `payment_initiative_rule` and `reward_rule` (percentage — scale-insensitive — period,
   beneficiary budget, product caps, max authorizations, beneficiary type, organization) and

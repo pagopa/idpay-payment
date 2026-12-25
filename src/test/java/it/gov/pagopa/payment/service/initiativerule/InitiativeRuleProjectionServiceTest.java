@@ -140,7 +140,7 @@ class InitiativeRuleProjectionServiceTest {
 
         InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
 
-        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.NOT_BARCODE_INITIATIVE, outcome);
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.REFUND_INITIATIVE, outcome);
         verify(store).deleteById(INITIATIVE_ID);
         verify(store, never()).upsertOrderSafe(any());
         verifyNoInteractions(errorNotifierService);

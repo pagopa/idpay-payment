@@ -37,13 +37,13 @@ class InitiativeRuleOpsControllerTest {
     @Test
     void backfillReturnsTheRunSummary() throws Exception {
         when(backfillService.backfill()).thenReturn(new InitiativeRuleBackfillService.Summary(
-                3, 2, 0, 1, 0, List.of("projected a", "projected b", "skipped")));
+                3, 2, 1, 0, List.of()));
 
         mockMvc.perform(post(ENDPOINT + "/backfill"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.scanned").value(3))
                 .andExpect(jsonPath("$.projected").value(2))
-                .andExpect(jsonPath("$.skippedNotBarcode").value(1))
+                .andExpect(jsonPath("$.skippedRefund").value(1))
                 .andExpect(jsonPath("$.rejected").value(0));
 
         verify(backfillService).backfill();

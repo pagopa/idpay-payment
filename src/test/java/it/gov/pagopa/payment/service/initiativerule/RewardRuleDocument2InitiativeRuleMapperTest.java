@@ -99,6 +99,28 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
     }
 
     @Test
+    void coercesAnyBsonNumberRepresentation() {
+        // The exact BSON number representation depends on the writer's Java types (int32 vs int64
+        // vs decimal vs double) and must not be a rejection reason; the semantic contract is
+        // enforced by the shared representability checks, not by the wire type.
+        InitiativeRuleDocument document = mapper.map(rule(ELETTRO_ID, config(ELETTRO_ID)
+                .append("beneficiaryBudgetCents", 20000)
+                .append("productTypeBudgetCents", new Document("GTIN_30", 3000))
+                .append("rewardRule", new Document("_class", "it.gov.pagopa.reward.dto.rule.reward.RewardValueDTO")
+                        .append("rewardValueType", "PERCENTAGE")
+                        .append("rewardValue", 27.5))
+                .append("trxRule", new Document("trxCount", new Document("from", 1)
+                        .append("fromIncluded", true).append("to", 3).append("toIncluded", true)))
+                .append("voucherDurationDays", 30L)));
+
+        assertEquals(new BigDecimal("27.5"), document.getRewardPercentage());
+        assertEquals(20000L, document.getBeneficiaryBudgetCents());
+        assertEquals(Map.of("GTIN_30", 3000L), document.getProductCaps());
+        assertEquals(3L, document.getMaxAuthorizations());
+        assertEquals(30, document.getVoucherDurationDays());
+    }
+
+    @Test
     void mapsAnObjectIdKeyedDocument() {
         ObjectId objectId = new ObjectId();
         InitiativeRuleDocument document = mapper.map(rule(objectId.toHexString(),
@@ -172,12 +194,12 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
                 Arguments.of((Consumer<Document>) rule -> config(rule).remove("rewardRule"), "rewardRule"),
                 Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValueType", "ABSOLUTE"),
                         "flat PERCENTAGE"),
-                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", "30"), "BSON decimal"),
+                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", "30"), "must be a number"),
                 Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", Decimal128.NaN), "finite"),
                 Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", Decimal128.parse("100.01")),
                         "between 0 and 100"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("productTypeBudgetCents",
-                        new Document("GTIN_30", -1)), "BSON int64"),
+                        new Document("GTIN_30", -1)), "nonnegative"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule",
                         new Document("daysOfWeek", new Document())), "daysOfWeek"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule",
@@ -193,7 +215,7 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
                                 .append("toIncluded", false))), "nonnegative maximum"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule", new Document("trxCount",
                         new Document("from", 1L).append("fromIncluded", true).append("toIncluded", false))),
-                        "to must be a BSON int64"),
+                        "to is required"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule", new Document("trxCount",
                         new Document("from", 1L).append("fromIncluded", true).append("to", 2L))), "toIncluded"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("trxRule", new Document("trxCount",

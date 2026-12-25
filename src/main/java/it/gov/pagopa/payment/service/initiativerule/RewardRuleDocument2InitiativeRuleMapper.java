@@ -25,6 +25,12 @@ import java.util.Map;
  * contract as {@link RuleUpdate2InitiativeRuleMapper} (semantic checks, no whitelist of allowed
  * field names, no reference to the calculator's DTO class names). Unknown extra fields in the
  * shared document are ignored, exactly as the live projection ignores unknown portal fields.</p>
+ *
+ * <p>Numeric fields are coerced from any BSON number representation (int32, int64, decimal,
+ * double): the exact representation depends on the writer's Java types and must not be a
+ * rejection reason. Dates stay strict ({@link Date}): Spring Data writes the calculator's
+ * {@code LocalDateTime}/{@code LocalDate} fields as BSON datetimes, verified against the
+ * documents it produces.</p>
  */
 @Component
 public class RewardRuleDocument2InitiativeRuleMapper {
@@ -105,19 +111,7 @@ public class RewardRuleDocument2InitiativeRuleMapper {
         if (!RuleUpdate2InitiativeRuleMapper.REWARD_VALUE_TYPE_PERCENTAGE.equals(rewardRule.get("rewardValueType"))) {
             throw new InitiativeRuleNotRepresentedException("rewardRule must be a flat PERCENTAGE reward");
         }
-        Object rawValue = rewardRule.get("rewardValue");
-        if (!(rawValue instanceof Decimal128 decimal)) {
-            throw new InitiativeRuleNotRepresentedException("rewardValue must be a BSON decimal");
-        }
-        if (!decimal.isFinite()) {
-            throw new InitiativeRuleNotRepresentedException("rewardValue must be finite");
-        }
-        BigDecimal value;
-        try {
-            value = decimal.bigDecimalValue();
-        } catch (ArithmeticException e) {
-            throw new InitiativeRuleNotRepresentedException("rewardValue must be representable as a decimal", e);
-        }
+        BigDecimal value = toBigDecimal(rewardRule.get("rewardValue"), "rewardValue");
         RuleUpdate2InitiativeRuleMapper.requirePercentageRange(value);
         return value;
     }
@@ -148,7 +142,7 @@ public class RewardRuleDocument2InitiativeRuleMapper {
         Document count = asDocument(rawCount, "trxCount");
         optionalLong(count, "from");
         requiredBoolean(count, "fromIncluded");
-        Long to = requiredLong(count, "to");
+        Long to = toLong(count.get("to"), "to");
         Boolean toIncluded = requiredBoolean(count, "toIncluded");
         return TrxCountNormalizer.maxAuthorizations(to, toIncluded);
     }
@@ -159,12 +153,7 @@ public class RewardRuleDocument2InitiativeRuleMapper {
         }
         Document caps = asDocument(rawCaps, "productTypeBudgetCents");
         Map<String, Long> productCaps = new HashMap<>();
-        caps.forEach((key, value) -> {
-            if (!(value instanceof Long cents)) {
-                throw new InitiativeRuleNotRepresentedException("productTypeBudgetCents values must be BSON int64");
-            }
-            productCaps.put(key, cents);
-        });
+        caps.forEach((key, value) -> productCaps.put(key, toLong(value, "productTypeBudgetCents values")));
         return RuleUpdate2InitiativeRuleMapper.mapProductCaps(productCaps);
     }
 
@@ -199,12 +188,14 @@ public class RewardRuleDocument2InitiativeRuleMapper {
         return string;
     }
 
-    private static Long requiredLong(Document parent, String field) {
+    private static Long optionalLong(Document parent, String field) {
         Object value = parent.get(field);
-        if (!(value instanceof Long number)) {
-            throw new InitiativeRuleNotRepresentedException(field + " must be a BSON int64");
-        }
-        return number;
+        return value == null ? null : toLong(value, field);
+    }
+
+    private static Integer optionalInteger(Document parent, String field) {
+        Object value = parent.get(field);
+        return value == null ? null : toInteger(value, field);
     }
 
     private static Boolean requiredBoolean(Document parent, String field) {
@@ -213,22 +204,6 @@ public class RewardRuleDocument2InitiativeRuleMapper {
             throw new InitiativeRuleNotRepresentedException(field + " must be a boolean");
         }
         return bool;
-    }
-
-    private static Long optionalLong(Document parent, String field) {
-        Object value = parent.get(field);
-        return value == null ? null : requiredLong(parent, field);
-    }
-
-    private static Integer optionalInteger(Document parent, String field) {
-        Object value = parent.get(field);
-        if (value == null) {
-            return null;
-        }
-        if (!(value instanceof Integer number)) {
-            throw new InitiativeRuleNotRepresentedException(field + " must be a BSON int32");
-        }
-        return number;
     }
 
     private static Boolean optionalBoolean(Document parent, String field) {
@@ -245,5 +220,56 @@ public class RewardRuleDocument2InitiativeRuleMapper {
             throw new InitiativeRuleNotRepresentedException(field + " must be a string");
         }
         return string;
+    }
+
+    /** Coerces any BSON number representation to a {@link BigDecimal}; the writer's Java type is not a contract. */
+    private static BigDecimal toBigDecimal(Object raw, String field) {
+        return switch (raw) {
+            case null -> throw new InitiativeRuleNotRepresentedException(field + " is required");
+            case BigDecimal decimal -> decimal;
+            case Decimal128 decimal -> toFiniteDecimal(decimal, field);
+            case Integer number -> BigDecimal.valueOf(number.longValue());
+            case Long number -> BigDecimal.valueOf(number);
+            case Short number -> BigDecimal.valueOf(number.longValue());
+            case Byte number -> BigDecimal.valueOf(number.longValue());
+            case Double number -> finiteDouble(number, field);
+            case Float number -> finiteDouble(number.doubleValue(), field);
+            default -> throw new InitiativeRuleNotRepresentedException(field + " must be a number");
+        };
+    }
+
+    /** Coerces any BSON number representation to an exact {@link Long}. */
+    private static Long toLong(Object raw, String field) {
+        BigDecimal value = toBigDecimal(raw, field);
+        try {
+            return value.longValueExact();
+        } catch (ArithmeticException e) {
+            throw new InitiativeRuleNotRepresentedException(field + " must be an integer value", e);
+        }
+    }
+
+    /** Coerces any BSON number representation to an exact {@link Integer}. */
+    private static Integer toInteger(Object raw, String field) {
+        BigDecimal value = toBigDecimal(raw, field);
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException e) {
+            throw new InitiativeRuleNotRepresentedException(field + " must be an integer value", e);
+        }
+    }
+
+    private static BigDecimal toFiniteDecimal(Decimal128 decimal, String field) {
+        try {
+            return decimal.bigDecimalValue();
+        } catch (ArithmeticException e) {
+            throw new InitiativeRuleNotRepresentedException(field + " must be finite", e);
+        }
+    }
+
+    private static BigDecimal finiteDouble(double value, String field) {
+        if (!Double.isFinite(value)) {
+            throw new InitiativeRuleNotRepresentedException(field + " must be finite");
+        }
+        return BigDecimal.valueOf(value);
     }
 }

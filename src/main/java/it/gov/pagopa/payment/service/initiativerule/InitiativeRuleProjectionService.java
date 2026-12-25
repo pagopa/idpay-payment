@@ -17,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Outcome semantics:</p>
  * <ul>
  *   <li>{@code PROJECTED} — representable DISCOUNT initiative: order-safe upsert keyed by initiative id.</li>
- *   <li>{@code NOT_BARCODE_INITIATIVE} — REFUND initiative: nothing to project; any stale policy
+ *   <li>{@code REFUND_INITIATIVE} — REFUND initiative: nothing to project; any stale policy
  *       document is removed so a DISCOUNT-to-REFUND switch cannot keep enforcing an old policy.</li>
  *   <li>{@code DEACTIVATED} — {@code enabled=false}: any policy document is removed (no alert; deliberate portal action).</li>
  *   <li>{@code REJECTED} — identified initiative that Payment cannot represent (non-PERCENTAGE reward,
@@ -40,7 +40,7 @@ public class InitiativeRuleProjectionService {
     /** Result of projecting one rule update event. */
     public enum ProjectionOutcome {
         PROJECTED,
-        NOT_BARCODE_INITIATIVE,
+        REFUND_INITIATIVE,
         DEACTIVATED,
         REJECTED,
         MALFORMED
@@ -92,7 +92,7 @@ public class InitiativeRuleProjectionService {
             } else {
                 log.info("[INITIATIVE_RULE_PROJECTION] Skipped REFUND initiative {}", initiativeId);
             }
-            return ProjectionOutcome.NOT_BARCODE_INITIATIVE;
+            return ProjectionOutcome.REFUND_INITIATIVE;
         }
         InitiativeRuleDocument document;
         try {
