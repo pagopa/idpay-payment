@@ -13,9 +13,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Payment-owned view of the portal {@code RuleUpdate} event published on {@code idpay-rule-update}
- * (see the portal {@code specs/asyncapi.yml} {@code RuleUpdate} schema). Only the fields Payment
- * needs to project the initiative rule are modeled; every other portal field is ignored on purpose.
+ * Payment-owned view of the portal {@code RuleUpdate} event published on {@code idpay-rule-update}.
+ * The modeled fields follow the portal's live event contract: the portal asyncapi {@code RuleUpdate}
+ * schema covers the core shape, but it lags the payload on the voucher/product-cap fields
+ * ({@code productTypeBudgetCents}, {@code dynamicVoucherEnabled}, {@code authorizationExpirationMinutes},
+ * {@code pdfVoucherTemplate}, {@code pdfLogoURL}), which are evidenced by live initiative payloads
+ * (e.g. the {@code voucher_dinamico} payload in {@code idpay-functional-testing/be/settings.yaml}).
+ * Only the fields Payment needs to project the initiative rule are modeled; every other portal field
+ * is ignored on purpose — the shared {@code JsonConfig} mapper disables
+ * {@code FAIL_ON_UNKNOWN_PROPERTIES} for all consumers.
  *
  * <p>The projection validates the modeled contract at write time (see
  * {@code RuleUpdate2InitiativeRuleMapper}); fields that are not modeled cannot affect the

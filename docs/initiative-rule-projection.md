@@ -74,6 +74,16 @@ through Payment's own typed `RewardRule`/`InitiativeConfig` model — the policy
 carries the same voucher fields, so switching those readers over is the natural follow-up that
 would retire Payment's last reads of `reward_rule`.
 
+The portal asyncapi spec (`RuleUpdate`) lags the live payload: the voucher/product-cap fields modeled
+here (`productTypeBudgetCents`, `dynamicVoucherEnabled`, `authorizationExpirationMinutes`,
+`pdfVoucherTemplate`, `pdfLogoURL`) are not documented there; the projection follows the live event
+contract (the `voucher_dinamico` payload in `idpay-functional-testing/be/settings.yaml` carries
+`dynamicVoucherEnabled`/`authorizationExpirationMinutes`), and unmodeled fields are ignored by the
+shared `JsonConfig` mapper. Note that the calculator's typed mapper drops those two fields when it
+writes `reward_rule`, so the projection can carry values the previous read path never saw; the
+reconciliation job compares reward percentage, period, budget, caps, counts, beneficiary type and
+organization — not voucher settings — so this causes no divergence alerts.
+
 ## Read path and deployment ordering
 
 `BarcodeRewardPolicyRepositoryImpl` is the only read path: a plain typed read of

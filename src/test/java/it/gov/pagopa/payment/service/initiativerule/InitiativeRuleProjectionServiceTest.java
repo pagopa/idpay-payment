@@ -77,6 +77,49 @@ class InitiativeRuleProjectionServiceTest {
     }
 
     @Test
+    void ignoresUnmodeledPortalFieldsAndProjectsVoucherSettingsMissingFromThePortalSpec() {
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
+        // The portal asyncapi spec does not document organizationVat/createdBy/additionalInfo/… nor
+        // the voucher fields below; the live payload does (voucher_dinamico fixture). The projection
+        // must ignore the unmodeled fields and still project the modeled voucher settings.
+        String payload = validDiscountEvent()
+                .replace("\"organizationId\": \"organization\",",
+                        "\"organizationId\": \"organization\",\n"
+                        + "    \"organizationVat\": \"IT01234567892\",\n"
+                        + "    \"createdBy\": \"user-id\",\n"
+                        + "    \"updatedBy\": \"user-id\",\n"
+                        + "    \"creationDate\": \"2026-01-01T00:00:00Z\",\n"
+                        + "    \"emailFlux\": \"notify@example.com\",\n"
+                        + "    \"atecoCodes\": [\"01.11.00\"],\n"
+                        + "    \"additionalInfo\": {\"serviceId\": \"JLCBZFP5X6997R5QRZM08Z1O1W\"},\n"
+                        + "    \"beneficiaryRule\": {\"apiKeyClientId\": \"api-key\"},\n"
+                        + "    \"refundRule\": {\"timeParameter\": {\"timeType\": \"DAILY\"}},")
+                .replace("\"voucherDurationDays\": 30",
+                        "\"voucherDurationDays\": 30,\n"
+                        + "    \"budgetCents\": 5000000,\n"
+                        + "    \"beneficiaryKnown\": false,\n"
+                        + "    \"rankingEnabled\": false,\n"
+                        + "    \"rankingStartDate\": \"2026-04-01\",\n"
+                        + "    \"rankingEndDate\": \"2026-04-30\",\n"
+                        + "    \"descriptionMap\": {\"it\": \"Test initiative\"},\n"
+                        + "    \"initiativeSeries\": \"SERIES_2024\",\n"
+                        + "    \"checkPastOnboardingsSeries\": false,\n"
+                        + "    \"dynamicVoucherEnabled\": true,\n"
+                        + "    \"authorizationExpirationMinutes\": 12");
+
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.PROJECTED, outcome);
+        var document = ArgumentCaptor.forClass(InitiativeRuleDocument.class);
+        verify(store).upsertOrderSafe(document.capture());
+        assertEquals(new BigDecimal("30"), document.getValue().getRewardPercentage());
+        assertEquals("NF", document.getValue().getBeneficiaryType());
+        assertEquals(Boolean.TRUE, document.getValue().getDynamicVoucherEnabled());
+        assertEquals(12, document.getValue().getAuthorizationExpirationMinutes());
+        verifyNoInteractions(errorNotifierService);
+    }
+
+    @Test
     void replayOfTheSameEventIsIdempotentAtTheStore() {
         when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED,
                 InitiativeRuleStore.WriteOutcome.IGNORED);
