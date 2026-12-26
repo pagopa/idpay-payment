@@ -24,7 +24,7 @@ represent — so any calculator schema change failed barcode authorization with
 ## The `payment_initiative_rule` collection
 
 One document per initiative, keyed by `_id = initiativeId`. Written only by the projection
-pipeline; read by the evaluation read path (`BarcodeRewardPolicyRepository`) and the reconciliation job.
+pipeline; read by the evaluation read path (`BarcodeRewardPolicyRepository`).
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -80,9 +80,7 @@ here (`productTypeBudgetCents`, `dynamicVoucherEnabled`, `authorizationExpiratio
 contract (the `voucher_dinamico` payload in `idpay-functional-testing/be/settings.yaml` carries
 `dynamicVoucherEnabled`/`authorizationExpirationMinutes`), and unmodeled fields are ignored by the
 shared `JsonConfig` mapper. Note that the calculator's typed mapper drops those two fields when it
-writes `reward_rule`, so the projection can carry values the previous read path never saw; the
-reconciliation job compares reward percentage, period, budget, caps, counts, beneficiary type and
-organization — not voucher settings — so this causes no divergence alerts.
+writes `reward_rule`, so the projection can carry values the previous read path never saw.
 
 ## Read path and deployment ordering
 
@@ -98,7 +96,7 @@ keeps `(initiativeId, updateDate)`, with `updateDate` from `sourceUpdateDate`.
 
 **Deployment ordering (required):**
 
-1. Deploy this release (consumer + backfill + reconciliation). The read path reads
+1. Deploy this release (consumer + backfill). The read path reads
    `payment_initiative_rule` immediately.
 2. Run the backfill (`POST /idpay/internal/payment/initiative-rules/backfill`) — direct projection
    from the existing `reward_rule` documents (chosen over a portal republish: no portal access
@@ -107,8 +105,6 @@ keeps `(initiativeId, updateDate)`, with `updateDate` from `sourceUpdateDate`.
    policy) — acceptable outside production, so run the backfill right after the deploy. Verify
    the summary and a sample of real initiatives against the shared documents.
 3. Confirm the consumer group `idpay-rule-update-payment-consumer-group` is live and consuming.
-4. Run the reconciliation (`POST /idpay/internal/payment/initiative-rules/reconcile`) and resolve
-   any divergence, then keep it on a regular cadence.
 
 The consumer group starts at `latest` on purpose: history is covered by the backfill, and replaying
 the whole topic would resurrect policies of deleted initiatives (deletions travel on
@@ -116,11 +112,11 @@ the whole topic would resurrect policies of deleted initiatives (deletions trave
 order-safe upsert skips documents that are as new or newer. Known narrow race: a publish landing
 while the backfill is reading `reward_rule` can be overwritten by a slightly older backfill
 snapshot (the two sources timestamp differently — portal event time vs calculator save time);
-run the backfill in a quiet window and rely on the reconciliation job as the backstop.
+run the backfill in a quiet window — the next portal edit re-projects and self-heals.
 
-## Backfill and reconciliation operations
+## Backfill operations
 
-Internal ops routes (same exposure model as the other `/idpay/internal` routes — private
+Internal ops route (same exposure model as the other `/idpay/internal` routes — private
 in-cluster/VPN, no per-caller credential):
 
 - `POST /idpay/internal/payment/initiative-rules/backfill` — projects every live initiative of
@@ -131,19 +127,9 @@ in-cluster/VPN, no per-caller credential):
   publish-time alert remains the alerting mechanism. Numeric fields are coerced from any BSON
   number representation; dates are expected as BSON datetimes (what the calculator's Spring Data
   mapping writes). Idempotent, safe to re-run.
-- `POST /idpay/internal/payment/initiative-rules/reconcile` — compares the DISCOUNT initiatives
-  across `payment_initiative_rule` and `reward_rule` (percentage — scale-insensitive — period,
-  beneficiary budget, product caps, max authorizations, beneficiary type, organization) and
-  alerts once on `idpay-errors` when the two projections diverge. Divergence types:
-  `FIELD_DIVERGENCE`, `POLICY_WITHOUT_RULE`, `RULE_WITHOUT_POLICY` (representable rule with no
-  policy — backfill gap or consumer lag), `STALE_POLICY` (policy outlives a changed/unrepresentable
-  rule). A non-representable rule with no policy document is the expected state (no alert).
 
-**Cadence:** recommended daily, triggered externally (e.g. an AKS CronJob or the platform
-scheduler calling the reconcile route), because this service deliberately avoids in-pod
-`@Scheduled` jobs (the existing expiry schedulers are disabled in favour of external triggering).
-A `RULE_WITHOUT_POLICY` alert can also fire transiently while the consumer group is catching up
-after a downtime; treat repeated alerts as real divergence.
+The backfill is a one-shot transition tool: once `reward_rule` is dismissed it and its
+reader/mapper can be removed together.
 
 ## Calculator side — unchanged
 
@@ -179,7 +165,7 @@ evaluation itself is fully Payment-local and no longer depends on the calculator
   removals plus a burst of alerts — investigate before republishing.
 - Backfill timestamps (`reward_rule.updateDate`, calculator save time) and live-projection
   timestamps (portal event `updateDate`) are different clocks; the ordering guard compares them
-  as instants. The reconciliation job is the backstop for clock skew.
+  as instants; the quiet-window rule in the deployment ordering is the mitigation.
 - `trxCount.from` does not affect `maxAuthorizations` (unchanged from the previous reward_rule-based reader).
 - The voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
   `RetrieveActiveBarcodeImpl`, `PdfServiceImpl`) still read `reward_rule` through Payment's typed

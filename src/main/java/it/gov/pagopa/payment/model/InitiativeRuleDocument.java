@@ -80,7 +80,7 @@ public class InitiativeRuleDocument {
 
     private String organizationId;
 
-    /** Update date of the source event/document this projection was built from; staleness and reconciliation. */
+    /** Update date of the source event/document this projection was built from; staleness and the ordering guard. */
     private OffsetDateTime sourceUpdateDate;
 
     /**

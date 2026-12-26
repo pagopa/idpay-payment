@@ -2,7 +2,6 @@ package it.gov.pagopa.payment.controller;
 
 import it.gov.pagopa.payment.controller.payment.InitiativeRuleOpsControllerImpl;
 import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleBackfillService;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleReconciliationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
@@ -31,8 +30,6 @@ class InitiativeRuleOpsControllerTest {
     private MockMvc mockMvc;
     @MockitoBean
     private InitiativeRuleBackfillService backfillService;
-    @MockitoBean
-    private InitiativeRuleReconciliationService reconciliationService;
 
     @Test
     void backfillReturnsTheRunSummary() throws Exception {
@@ -47,18 +44,5 @@ class InitiativeRuleOpsControllerTest {
                 .andExpect(jsonPath("$.rejected").value(0));
 
         verify(backfillService).backfill();
-    }
-
-    @Test
-    void reconcileReturnsTheRunSummary() throws Exception {
-        when(reconciliationService.reconcile()).thenReturn(new InitiativeRuleReconciliationService.Summary(
-                2, 2, List.of()));
-
-        mockMvc.perform(post(ENDPOINT + "/reconcile"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.policiesChecked").value(2))
-                .andExpect(jsonPath("$.divergences").isEmpty());
-
-        verify(reconciliationService).reconcile();
     }
 }

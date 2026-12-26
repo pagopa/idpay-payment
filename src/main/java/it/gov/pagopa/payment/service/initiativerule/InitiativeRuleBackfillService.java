@@ -17,8 +17,9 @@ import java.util.List;
  * <p>Direct projection from {@code reward_rule} is preferred over a portal republish: it needs no
  * portal access, no coordinated republish of live initiatives, and it is idempotent (the
  * order-safe upsert skips documents that are as new or newer, e.g. already projected by the live
- * consumer). Run it after the projection consumer is live; the reconciliation job is the backstop
- * for the narrow race with a publish happening during the run.</p>
+ * consumer). Run it after the projection consumer is live, in a quiet window: a publish landing
+ * mid-run can be overwritten by a slightly older snapshot; the next portal edit re-projects and
+ * self-heals.</p>
  *
  * <p>Rejections are reported in the returned summary, not alerted: the backfill is an
  * operator-initiated one-shot whose HTTP response is the report, and the live consumer already

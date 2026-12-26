@@ -19,8 +19,7 @@ import java.util.Optional;
  * <p>Upserts are keyed by {@code _id = initiativeId} and guarded by {@code sourceUpdateDate}:
  * an incoming document is applied only when the stored one is strictly older, so replays,
  * duplicates and out-of-order deliveries never corrupt or roll back a projection. Concurrent
- * writers for the same initiative narrow to a last-writer-wins race that the reconciliation
- * job backs up.</p>
+ * writers for the same initiative narrow to a last-writer-wins race.
  */
 @Repository
 @RequiredArgsConstructor

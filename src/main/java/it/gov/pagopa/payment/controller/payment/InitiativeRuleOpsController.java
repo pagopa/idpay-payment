@@ -1,7 +1,6 @@
 package it.gov.pagopa.payment.controller.payment;
 
 import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleBackfillService;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleReconciliationService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,11 +19,4 @@ public interface InitiativeRuleOpsController {
      */
     @PostMapping("/backfill")
     ResponseEntity<InitiativeRuleBackfillService.Summary> backfill();
-
-    /**
-     * Reconciliation guard: compares the DISCOUNT initiatives across {@code payment_initiative_rule}
-     * and {@code reward_rule} and alerts on the error topic when the two projections diverge.
-     */
-    @PostMapping("/reconcile")
-    ResponseEntity<InitiativeRuleReconciliationService.Summary> reconcile();
 }

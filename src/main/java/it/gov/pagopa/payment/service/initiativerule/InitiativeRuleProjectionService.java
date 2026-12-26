@@ -25,8 +25,8 @@ import tools.jackson.databind.ObjectMapper;
  *       topic and remove any stale policy document, so an unusable initiative fails loudly at spend
  *       time ({@code PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE}) instead of enforcing stale rules.</li>
  *   <li>{@code MALFORMED} — the event cannot be trusted at all (unparseable payload, missing identity
- *       or core sections): alert, but keep the last known good projection until a valid event or the
- *       reconciliation job says otherwise.</li>
+ *       or core sections): alert, but keep the last known good projection until a valid event arrives
+ * * (an untrusted event must not destroy good state).</li>
  * </ul>
  */
 @Service
