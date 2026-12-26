@@ -24,11 +24,14 @@ represent — so any calculator schema change failed barcode authorization with
 ## The `payment_initiative_rule` collection
 
 One document per initiative, keyed by `_id = initiativeId`. Written only by the projection
-pipeline; read by the evaluation read path (`BarcodeRewardPolicyRepository`).
+pipeline; read by the evaluation read path (`BarcodeRewardPolicyRepository`) and by the
+voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
+`RetrieveActiveBarcodeImpl`, `PdfServiceImpl`, via `InitiativeRuleStore`).
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | `_id` | string | initiative id |
+| `initiativeName` | string | display name, used by the voucher/transaction records (the old `RewardRule` reader carried it inside `initiativeConfig`) |
 | `policyVersion` | int | always `1`; unknown versions are rejected at read time |
 | `rewardPercentage` | decimal | flat reward percentage, 0–100 inclusive |
 | `beneficiaryType` | string | `PF` or `NF` |
@@ -68,11 +71,8 @@ The event `status` field is intentionally ignored (the previous reader never che
 unknown portal fields are ignored — the projection enforces the semantic contract, not a
 whitelist of field names. **A portal initiative-contract change to the modeled fields must be
 mirrored in `RuleUpdate2InitiativeRuleMapper`.** A calculator schema change no longer affects the
-policy evaluation path (reward percentage, period, caps, counts, beneficiary type); note that the
-voucher-settings readers (`BarCodeCreationServiceImpl` and friends) still read the shared document
-through Payment's own typed `RewardRule`/`InitiativeConfig` model — the policy document already
-carries the same voucher fields, so switching those readers over is the natural follow-up that
-would retire Payment's last reads of `reward_rule`.
+policy evaluation path (reward percentage, period, caps, counts, beneficiary type) nor the
+voucher-settings readers.
 
 The portal asyncapi spec (`RuleUpdate`) lags the live payload: the voucher/product-cap fields modeled
 here (`productTypeBudgetCents`, `dynamicVoucherEnabled`, `authorizationExpirationMinutes`,
@@ -82,12 +82,36 @@ contract (the `voucher_dinamico` payload in `idpay-functional-testing/be/setting
 shared `JsonConfig` mapper. Note that the calculator's typed mapper drops those two fields when it
 writes `reward_rule`, so the projection can carry values the previous read path never saw.
 
+## Voucher-settings readers
+
+The four voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
+`RetrieveActiveBarcodeImpl`, `PdfServiceImpl`) read `payment_initiative_rule` through
+`InitiativeRuleStore.findById` — Payment's typed `RewardRule`/`InitiativeConfig` model and
+`RewardRuleRepository` are deleted, so nothing in the codebase reads `reward_rule` anymore except
+the one-shot backfill (`RewardRuleDocumentReader`, raw collection-name query).
+
+Document existence now means DISCOUNT: the projection never writes REFUND or non-representable
+initiatives, so the old `checkInitiativeType` (which rejected non-DISCOUNT documents with
+`INITIATIVE_NOT_DISCOUNT`) became `requireInitiative` (missing document → `INITIATIVE_NOT_FOUND`),
+and `requireMatchingInitiative` was deleted (the store keys by `_id = initiativeId`, and the
+backfill mapper enforces `initiativeConfig.initiativeId == _id` at write time). `RetrieveActiveBarcodeImpl`
+reads the stored `maxAuthorizations`, which the projection normalizes at write time
+(`toIncluded ? to : to - 1`) — the value the old reader computed from `trxCount`.
+
+Behavior deltas versus the `reward_rule` read path:
+
+- a REFUND (or otherwise non-representable) initiative now fails creation with
+  `INITIATIVE_NOT_FOUND` instead of `INITIATIVE_NOT_DISCOUNT` (both HTTP 404; only the body
+  code/message differ) — unavoidable, Payment no longer knows non-DISCOUNT initiatives;
+- degenerate initiatives (`trxCount.to = 0`, `toIncluded = false`) are rejected at projection and
+  absent from the collection → `InitiativeNotfoundException` instead of the old clamped `0`.
+
 ## Read path and deployment ordering
 
-`BarcodeRewardPolicyRepositoryImpl` is the only read path: a plain typed read of
-`payment_initiative_rule` (no whitelist decoding, no calculator DTO references). There is no
-read-source flag and no cutover — the system is not in production, and the first production
-release ships with this read path directly.
+`BarcodeRewardPolicyRepositoryImpl` (evaluation) and `InitiativeRuleStore` (voucher settings) are
+the read paths: plain typed reads of `payment_initiative_rule` (no whitelist decoding, no
+calculator DTO references). There is no read-source flag and no cutover — the system is not in
+production, and the first production release ships with this read path directly.
 
 Error semantics are the ones barcode authorization already has: missing policy →
 `IllegalStateException` ("missing"); unusable policy → `IllegalStateException` ("Unsupported ...");
@@ -167,8 +191,7 @@ evaluation itself is fully Payment-local and no longer depends on the calculator
   timestamps (portal event `updateDate`) are different clocks; the ordering guard compares them
   as instants; the quiet-window rule in the deployment ordering is the mitigation.
 - `trxCount.from` does not affect `maxAuthorizations` (unchanged from the previous reward_rule-based reader).
-- The voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
-  `RetrieveActiveBarcodeImpl`, `PdfServiceImpl`) still read `reward_rule` through Payment's typed
-  `RewardRule`/`InitiativeConfig` model; the policy document already projects the same voucher
-  fields, so migrating those readers is a follow-up (out of scope here, which is scoped to
-  `BarcodeRewardPolicyRepository`).
+- The voucher-settings readers were migrated to `payment_initiative_rule` in the same release
+  (see *Voucher-settings readers* above): the behavior deltas are listed there. When
+  `reward_rule` is dismissed, only the backfill trio (`RewardRuleDocumentReader`,
+  `RewardRuleDocument2InitiativeRuleMapper`, the backfill route) needs removal.

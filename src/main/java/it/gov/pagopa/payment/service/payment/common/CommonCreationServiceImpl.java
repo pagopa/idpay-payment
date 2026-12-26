@@ -2,19 +2,16 @@ package it.gov.pagopa.payment.service.payment.common;
 
 import it.gov.pagopa.payment.connector.rest.merchant.MerchantConnector;
 import it.gov.pagopa.payment.connector.rest.merchant.dto.MerchantDetailDTO;
-import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.dto.qrcode.TransactionCreationRequest;
 import it.gov.pagopa.payment.dto.qrcode.TransactionResponse;
 import it.gov.pagopa.payment.entity.Transaction;
-import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
-import it.gov.pagopa.payment.model.InitiativeConfig;
-import it.gov.pagopa.payment.model.RewardRule;
-import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import it.gov.pagopa.payment.utils.Utilities;
@@ -30,19 +27,19 @@ public class CommonCreationServiceImpl {
 
   static final String CREATE_TRANSACTION = "CREATE_TRANSACTION";
 
-  protected final RewardRuleRepository rewardRuleRepository;
+  private final InitiativeRuleStore initiativeRuleStore;
   protected final AuditUtilities auditUtilities;
   private final MerchantConnector merchantConnector;
   private final TransactionService transactionService;
   private final TransactionMapper transactionMapper;
 
   public CommonCreationServiceImpl(
-          RewardRuleRepository rewardRuleRepository,
+          InitiativeRuleStore initiativeRuleStore,
           AuditUtilities auditUtilities,
           MerchantConnector merchantConnector,
           TransactionService transactionService,
           TransactionMapper transactionMapper) {
-    this.rewardRuleRepository = rewardRuleRepository;
+    this.initiativeRuleStore = initiativeRuleStore;
     this.auditUtilities = auditUtilities;
     this.merchantConnector = merchantConnector;
     this.transactionService = transactionService;
@@ -63,11 +60,10 @@ public class CommonCreationServiceImpl {
         throw new TransactionInvalidException(ExceptionCode.AMOUNT_NOT_VALID, "Cannot create transaction with invalid amount: %s".formatted(trxCreationRequest.getAmountCents()));
       }
 
-      InitiativeConfig initiative = rewardRuleRepository.findById(trxCreationRequest.getInitiativeId())
-              .map(RewardRule::getInitiativeConfig)
-              .orElse(null);
+      InitiativeRuleDocument initiative =
+              initiativeRuleStore.findById(trxCreationRequest.getInitiativeId()).orElse(null);
 
-      checkInitiativeType(trxCreationRequest.getInitiativeId(), initiative, getFlow());
+      requireInitiative(trxCreationRequest.getInitiativeId(), initiative, getFlow());
 
       checkInitiativeValidPeriod(today, initiative, getFlow());
 
@@ -87,7 +83,12 @@ public class CommonCreationServiceImpl {
     }
   }
 
-  public static void checkInitiativeType(String initiativeId, InitiativeConfig initiative, String flowName) {
+  /**
+   * The projection only projects representable DISCOUNT initiatives (REFUND and non-representable
+   * ones are rejected or removed at publish time), so a present document is DISCOUNT by
+   * construction; a missing document means the initiative is unknown or not projected by Payment.
+   */
+  public static void requireInitiative(String initiativeId, InitiativeRuleDocument initiative, String flowName) {
     if (initiative == null) {
       log.info(
               "[{}] Cannot find initiative with ID: [{}]",
@@ -95,19 +96,9 @@ public class CommonCreationServiceImpl {
               Utilities.sanitizeString(initiativeId));
       throw new InitiativeNotfoundException("Cannot find initiative with id [%s]".formatted(initiativeId));
     }
-
-    if (!InitiativeRewardType.DISCOUNT.equals(initiative.getInitiativeRewardType())) {
-      log.info(
-              "[{}] Initiative with ID: [{}] is not DISCOUNT type",
-              flowName,
-              Utilities.sanitizeString(initiativeId));
-      throw new InitiativeNotfoundException(
-              PaymentConstants.ExceptionCode.INITIATIVE_NOT_DISCOUNT,
-              "The initiative with id [%s] is not discount".formatted(initiativeId));
-    }
   }
 
-  public static void checkInitiativeValidPeriod(LocalDate today, InitiativeConfig initiative, String flowName) {
+  public static void checkInitiativeValidPeriod(LocalDate today, InitiativeRuleDocument initiative, String flowName) {
     if (initiative != null && (today.isBefore(initiative.getStartDate()) || today.isAfter(initiative.getEndDate()))) {
       log.info("[{}] Cannot create transaction out of valid period. Initiative startDate: [{}] endDate: [{}]",
               flowName,

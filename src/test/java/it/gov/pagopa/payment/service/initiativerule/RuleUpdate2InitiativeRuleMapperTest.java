@@ -46,6 +46,7 @@ class RuleUpdate2InitiativeRuleMapperTest {
         InitiativeRuleDocument document = mapper.map(event);
 
         assertEquals(INITIATIVE_ID, document.getId());
+        assertEquals("Bonus Decoder", document.getInitiativeName());
         assertEquals(InitiativeRuleDocument.POLICY_VERSION, document.getPolicyVersion());
         assertEquals(new BigDecimal("70"), document.getRewardPercentage());
         assertEquals("NF", document.getBeneficiaryType());

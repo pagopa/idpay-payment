@@ -14,7 +14,8 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.PdfGenerationException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
-import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.BarCodePaymentService;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
@@ -56,7 +57,7 @@ class PdfServiceTest {
     private TransactionRepository transactionRepository;
 
     @Mock
-    private RewardRuleRepository rewardRuleRepository;
+    private InitiativeRuleStore initiativeRuleStore;
 
     private final Configuration freemarkerConfiguration = new Configuration(Configuration.VERSION_2_3_32);
 
@@ -65,7 +66,7 @@ class PdfServiceTest {
         return new PdfServiceImpl(
                 barCodePaymentService,
                 transactionRepository,
-                rewardRuleRepository,
+                initiativeRuleStore,
                 decryptRestConnector,
                 resourceLoader,
                 freemarkerConfiguration,
@@ -92,18 +93,14 @@ class PdfServiceTest {
         when(resourceLoader.getResource(basePath)).thenReturn(baseRes);
     }
 
-    private void mockRewardRule(String initiativeId, String templateName, String logoUrl) {
-        it.gov.pagopa.payment.model.InitiativeConfig config = it.gov.pagopa.payment.model.InitiativeConfig.builder()
-                .initiativeId(initiativeId)
+    private void mockInitiativeRule(String initiativeId, String templateName, String logoUrl) {
+        InitiativeRuleDocument initiative = InitiativeRuleDocument.builder()
+                .id(initiativeId)
                 .initiativeName("Bonus Elettrodomestici")
                 .pdfVoucherTemplate(templateName)
                 .pdfLogoURL(logoUrl)
                 .build();
-        it.gov.pagopa.payment.model.RewardRule rewardRule = it.gov.pagopa.payment.model.RewardRule.builder()
-                .id(initiativeId)
-                .initiativeConfig(config)
-                .build();
-        when(rewardRuleRepository.findById(initiativeId)).thenReturn(Optional.of(rewardRule));
+        when(initiativeRuleStore.findById(initiativeId)).thenReturn(Optional.of(initiative));
     }
 
     @Test
@@ -115,7 +112,7 @@ class PdfServiceTest {
         when(trxResp.getInitiativeName()).thenReturn("Bonus Elettrodomestici");
         when(barCodePaymentService.retriveActiveVoucher("INIT1", "TRX1", "USER1")).thenReturn(trxResp);
 
-        mockRewardRule("INIT1", "BEL25", null);
+        mockInitiativeRule("INIT1", "BEL25", null);
         mockTemplateResources("BEL25");
 
         PdfServiceImpl svc = newService();
@@ -152,7 +149,7 @@ class PdfServiceTest {
         when(trxResp.getInitiativeName()).thenReturn("Bonus Elettrodomestici");
         when(barCodePaymentService.retriveActiveVoucher(any(), any(), any())).thenReturn(trxResp);
 
-        mockRewardRule("INIT1", "BEL25", null);
+        mockInitiativeRule("INIT1", "BEL25", null);
         mockTemplateResources("BEL25");
 
         PdfServiceImpl svc = newService();
@@ -195,7 +192,7 @@ class PdfServiceTest {
         when(trxResp.getInitiativeName()).thenReturn("Iniziativa Default");
         when(barCodePaymentService.retriveActiveVoucher(any(), any(), any())).thenReturn(trxResp);
 
-        mockRewardRule("INIT_DEF", null, null); // pdfVoucherTemplate = null -> fallback a DEFAULT
+        mockInitiativeRule("INIT_DEF", null, null); // pdfVoucherTemplate = null -> fallback a DEFAULT
         mockTemplateResources("DEFAULT");
 
         PdfServiceImpl svc = newService();
@@ -225,7 +222,7 @@ class PdfServiceTest {
         when(trxResp.getInitiativeName()).thenReturn("Bonus Elettrodomestici");
         when(barCodePaymentService.retriveActiveVoucher("INIT1", "TRX1", "USER1")).thenReturn(trxResp);
 
-        mockRewardRule("INIT1", "BEL25", null);
+        mockInitiativeRule("INIT1", "BEL25", null);
         mockTemplateResources("BEL25");
 
         when(decryptRestConnector.getPiiByToken("USER1")).thenReturn(new DecryptCfDTO("DECRYPTEDCF99A01H"));
@@ -264,7 +261,7 @@ class PdfServiceTest {
                 .voucherAmountCents(7000L)
                 .build();
         when(barCodePaymentService.retriveActiveVoucher(initiativeId, trxCode, userId)).thenReturn(trx);
-        when(rewardRuleRepository.findById(initiativeId)).thenReturn(Optional.empty());
+        when(initiativeRuleStore.findById(initiativeId)).thenReturn(Optional.empty());
 
         PdfServiceImpl svc = newService();
 
@@ -295,7 +292,7 @@ class PdfServiceTest {
                 .voucherAmountCents(7000L)
                 .build();
         when(barCodePaymentService.retriveActiveVoucher(initiativeId, trxCode, userId)).thenReturn(trx);
-        mockRewardRule(initiativeId, "BEL25", null);
+        mockInitiativeRule(initiativeId, "BEL25", null);
 
         String templatePath = "classpath:pdf/voucher/BEL25/voucher.html";
         Resource templateRes = mock(Resource.class);
@@ -337,7 +334,7 @@ class PdfServiceTest {
         when(barCodePaymentService.retriveActiveVoucher(any(), any(), any())).thenReturn(trxResp);
 
         String logoClasspath = "classpath:static/icons/test_logo.png";
-        mockRewardRule("INIT1", "BEL25", logoClasspath);
+        mockInitiativeRule("INIT1", "BEL25", logoClasspath);
         mockTemplateResources("BEL25");
 
         Resource logoRes = mock(Resource.class);

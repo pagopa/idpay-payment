@@ -21,7 +21,6 @@ import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
-import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.enums.PointOfSaleTypeEnum;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
@@ -33,14 +32,13 @@ import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
-import it.gov.pagopa.payment.model.InitiativeConfig;
-import it.gov.pagopa.payment.model.RewardRule;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository;
 import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository.Allocation;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepositoryImpl;
-import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.messagescheduler.AuthorizationTimeoutSchedulerServiceImpl;
 import it.gov.pagopa.payment.service.payment.PaymentCheckService;
@@ -140,7 +138,7 @@ class BarcodeRewardIntegrationPostgresTest {
     @Autowired private EntityManager entityManager;
 
     private final BarcodeRewardPolicyRepository policies = mock(BarcodeRewardPolicyRepository.class);
-    private final RewardRuleRepository rules = mock(RewardRuleRepository.class);
+    private final InitiativeRuleStore rules = mock(InitiativeRuleStore.class);
     private final RewardCalculatorConnector calculator = mock(RewardCalculatorConnector.class);
     private final WalletConnector wallet = mock(WalletConnector.class);
     private final MerchantConnector merchant = mock(MerchantConnector.class);
@@ -633,12 +631,10 @@ class BarcodeRewardIntegrationPostgresTest {
 
     private void publish(PolicyCase scenario) {
         var today = LocalDate.now(ZoneId.of("Europe/Rome"));
-        var rule = RewardRule.builder().id(scenario.id()).initiativeConfig(InitiativeConfig.builder()
-                .initiativeId(scenario.id()).initiativeName("Fixture")
-                .initiativeRewardType(InitiativeRewardType.DISCOUNT).beneficiaryType(scenario.type)
-                .startDate(today.minusDays(1)).endDate(today.plusDays(1)).dynamicVoucherEnabled(true).build()).build();
+        var rule = InitiativeRuleDocument.builder().id(scenario.id()).initiativeName("Fixture")
+                .beneficiaryType(scenario.type.name())
+                .startDate(today.minusDays(1)).endDate(today.plusDays(1)).dynamicVoucherEnabled(true).build();
         when(rules.findById(scenario.id())).thenReturn(Optional.of(rule));
-        when(rules.findPublishedRule(scenario.id(), PUBLISHED_AT)).thenReturn(Optional.of(rule));
         when(policies.getPublishedPolicy(scenario.id())).thenReturn(new BarcodeRewardPolicy(
                 new BarcodeRewardPolicy.SnapshotId(scenario.id(), PUBLISHED_AT), scenario.type,
                 LocalDate.MIN, LocalDate.MAX, BigDecimal.valueOf(scenario == PolicyCase.COUNT_LIMIT ? 25 : 50),

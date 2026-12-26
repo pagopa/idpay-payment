@@ -47,6 +47,9 @@ public class InitiativeRuleDocument {
     @Id
     private String id;
 
+    /** Initiative name (informational; used in transaction records). */
+    private String initiativeName;
+
     private int policyVersion;
 
     /** Flat reward percentage, 0-100 inclusive (DISCOUNT initiatives only). */

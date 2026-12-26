@@ -11,7 +11,6 @@ import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
-import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
@@ -23,11 +22,10 @@ import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceExcepti
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BeneficiaryBudget;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
-import it.gov.pagopa.payment.model.InitiativeConfig;
-import it.gov.pagopa.payment.model.RewardRule;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
-import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredServiceImpl;
@@ -70,7 +68,7 @@ class BarcodeBudgetFlowTest {
 
     @Mock private BarcodeRewardPolicyRepository policies;
     @Mock private BeneficiaryBudgetRepository budgets;
-    @Mock private RewardRuleRepository rules;
+    @Mock private InitiativeRuleStore rules;
     @Mock private WalletConnector wallet;
     @Mock private TransactionService transactionService;
     @Mock private TransactionRepository transactions;
@@ -100,7 +98,6 @@ class BarcodeBudgetFlowTest {
         verify(budgets).findByKey(KEY);
         verifyNoMoreInteractions(budgets);
         verify(rules).findById(ID);
-        verify(rules, never()).findPublishedRule(anyString(), any(Instant.class));
         verify(wallet).getWallet(ID, USER);
         verifyNoInteractions(policies, calculator);
     }
@@ -109,7 +106,7 @@ class BarcodeBudgetFlowTest {
     @CsvSource(value = {"false, 200", "null, 200", "false, -1", "null, 501"}, nullValues = "null")
     void ignoresSelectedCapWhenDynamicVoucherIsDisabledOrUnconfigured(Boolean dynamicVoucherEnabled, Long selectedCap) {
         var rule = issuanceRule();
-        rule.getInitiativeConfig().setDynamicVoucherEnabled(dynamicVoucherEnabled);
+        rule.setDynamicVoucherEnabled(dynamicVoucherEnabled);
         when(rules.findById(ID)).thenReturn(Optional.of(rule));
         stubBudget(500);
         var response = creation()
@@ -124,7 +121,7 @@ class BarcodeBudgetFlowTest {
     void legacyIssuanceFallsBackToDefaultDurationWhenConfiguredMinutesAreNotPositive(
             Integer configuredMinutes, long expectedExpirationSeconds) {
         var rule = issuanceRule();
-        rule.getInitiativeConfig().setAuthorizationExpirationMinutes(configuredMinutes);
+        rule.setAuthorizationExpirationMinutes(configuredMinutes);
         when(rules.findById(ID)).thenReturn(Optional.of(rule));
         stubBudget(500);
 
@@ -339,7 +336,7 @@ class BarcodeBudgetFlowTest {
     @Test
     void issuanceFailsClosedWhenBeneficiaryTypeIsMissing() {
         var rule = issuanceRule();
-        rule.getInitiativeConfig().setBeneficiaryType(null);
+        rule.setBeneficiaryType(null);
         when(rules.findById(ID)).thenReturn(Optional.of(rule));
         assertPolicyUnavailable("PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE", () ->
                 creation().createTransaction(new TransactionBarCodeCreationRequest(ID, null), TRX_CHANNEL_BARCODE, USER));
@@ -347,9 +344,9 @@ class BarcodeBudgetFlowTest {
     }
 
     @Test
-    void issuanceChecksInitiativeValidityFromTheInitiativeConfig() {
+    void issuanceChecksInitiativeValidityFromTheInitiativeRule() {
         var rule = issuanceRule();
-        rule.getInitiativeConfig().setStartDate(LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1));
+        rule.setStartDate(LocalDate.now(ZoneId.of("Europe/Rome")).plusDays(1));
         when(rules.findById(ID)).thenReturn(Optional.of(rule));
 
         var request = new TransactionBarCodeCreationRequest(ID, null);
@@ -426,14 +423,12 @@ class BarcodeBudgetFlowTest {
         when(rules.findById(ID)).thenReturn(Optional.of(issuanceRule()));
     }
 
-    private RewardRule issuanceRule() {
+    private InitiativeRuleDocument issuanceRule() {
         LocalDate today = LocalDate.now(ZoneId.of("Europe/Rome"));
-        return RewardRule.builder().id(ID)
-                .initiativeConfig(InitiativeConfig.builder().initiativeId(ID).initiativeName("Initiative")
-                        .initiativeRewardType(InitiativeRewardType.DISCOUNT)
-                        .beneficiaryType(NF)
-                        .startDate(today.minusDays(1)).endDate(today.plusDays(1)).dynamicVoucherEnabled(true)
-                        .authorizationExpirationMinutes(15).build()).build();
+        return InitiativeRuleDocument.builder().id(ID).initiativeName("Initiative")
+                .beneficiaryType("NF")
+                .startDate(today.minusDays(1)).endDate(today.plusDays(1)).dynamicVoucherEnabled(true)
+                .authorizationExpirationMinutes(15).build();
     }
 
     private Transaction stubTransaction(boolean extended) {

@@ -7,13 +7,11 @@ import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.dto.qrcode.TransactionCreationRequest;
 import it.gov.pagopa.payment.dto.qrcode.TransactionResponse;
 import it.gov.pagopa.payment.entity.Transaction;
-import it.gov.pagopa.payment.enums.InitiativeRewardType;
 import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
-import it.gov.pagopa.payment.model.InitiativeConfig;
-import it.gov.pagopa.payment.model.RewardRule;
-import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import org.junit.jupiter.api.Test;
@@ -33,7 +31,7 @@ import static org.mockito.Mockito.*;
 class CommonCreationServiceImplTest {
 
     @Mock
-    private RewardRuleRepository rewardRuleRepositoryMock;
+    private InitiativeRuleStore initiativeRuleStoreMock;
     @Mock
     private AuditUtilities auditUtilitiesMock;
     @Mock
@@ -57,13 +55,10 @@ class CommonCreationServiceImplTest {
     void testCreateTransaction_Success() {
         // Given
         TransactionCreationRequest request = createDummyRequest(1000L);
-        InitiativeConfig initiativeConfig = createDummyInitiativeConfig(
-                InitiativeRewardType.DISCOUNT,
+        InitiativeRuleDocument initiative = createDummyInitiativeRule(
                 LocalDate.now().minusDays(1),
                 LocalDate.now().plusDays(1)
         );
-        RewardRule rewardRule = new RewardRule();
-        rewardRule.setInitiativeConfig(initiativeConfig);
 
         MerchantDetailDTO merchantDetail = new MerchantDetailDTO();
         Transaction transaction = new Transaction();
@@ -73,7 +68,7 @@ class CommonCreationServiceImplTest {
 
         TransactionResponse expectedResponse = new TransactionResponse();
 
-        when(rewardRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(rewardRule));
+        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
         when(merchantConnectorMock.merchantDetail(MERCHANT_ID, INITIATIVE_ID)).thenReturn(merchantDetail);
         when(transactionMapperMock.transactionCreationRequestToTransaction(
                 request, CHANNEL, MERCHANT_ID, ACQUIRER_ID, merchantDetail, ID_TRX_ISSUER
@@ -114,7 +109,7 @@ class CommonCreationServiceImplTest {
     void testCreateTransaction_InitiativeNotFound() {
         // Given
         TransactionCreationRequest request = createDummyRequest(1000L);
-        when(rewardRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
+        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
 
         // When & Then
         InitiativeNotfoundException exception = assertThrows(
@@ -127,18 +122,12 @@ class CommonCreationServiceImplTest {
     }
 
     @Test
-    void testCreateTransaction_InitiativeNotDiscount() {
-        // Given
+    void testCreateTransaction_InitiativeNotProjectedIsReportedNotFound() {
+        // A REFUND (or otherwise non-representable) initiative is not projected by Payment:
+        // no document means INITIATIVE_NOT_FOUND. It used to be INITIATIVE_NOT_DISCOUNT, read
+        // from the shared reward_rule document — Payment no longer knows non-DISCOUNT initiatives.
         TransactionCreationRequest request = createDummyRequest(1000L);
-        InitiativeConfig initiativeConfig = createDummyInitiativeConfig(
-                InitiativeRewardType.REFUND,
-                LocalDate.now().minusDays(1),
-                LocalDate.now().plusDays(1)
-        );
-        RewardRule rewardRule = new RewardRule();
-        rewardRule.setInitiativeConfig(initiativeConfig);
-
-        when(rewardRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(rewardRule));
+        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
 
         // When & Then
         InitiativeNotfoundException exception = assertThrows(
@@ -146,7 +135,7 @@ class CommonCreationServiceImplTest {
                 () -> commonCreationService.createTransaction(request, CHANNEL, MERCHANT_ID, ACQUIRER_ID, ID_TRX_ISSUER)
         );
 
-        assertEquals(PaymentConstants.ExceptionCode.INITIATIVE_NOT_DISCOUNT, exception.getCode());
+        assertEquals(PaymentConstants.ExceptionCode.INITIATIVE_NOT_FOUND, exception.getCode());
         verify(auditUtilitiesMock, times(1)).logErrorCreatedTransaction(INITIATIVE_ID, MERCHANT_ID);
     }
 
@@ -154,15 +143,12 @@ class CommonCreationServiceImplTest {
     void testCreateTransaction_InitiativeExpired() {
         // Given
         TransactionCreationRequest request = createDummyRequest(1000L);
-        InitiativeConfig initiativeConfig = createDummyInitiativeConfig(
-                InitiativeRewardType.DISCOUNT,
+        InitiativeRuleDocument initiative = createDummyInitiativeRule(
                 LocalDate.now().minusDays(10),
                 LocalDate.now().minusDays(1)
         );
-        RewardRule rewardRule = new RewardRule();
-        rewardRule.setInitiativeConfig(initiativeConfig);
 
-        when(rewardRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(rewardRule));
+        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
 
         // When & Then
         InitiativeInvalidException exception = assertThrows(
@@ -190,11 +176,11 @@ class CommonCreationServiceImplTest {
         return request;
     }
 
-    private InitiativeConfig createDummyInitiativeConfig(InitiativeRewardType type, LocalDate startDate, LocalDate endDate) {
-        InitiativeConfig initiativeConfig = new InitiativeConfig();
-        initiativeConfig.setInitiativeRewardType(type);
-        initiativeConfig.setStartDate(startDate);
-        initiativeConfig.setEndDate(endDate);
-        return initiativeConfig;
+    private InitiativeRuleDocument createDummyInitiativeRule(LocalDate startDate, LocalDate endDate) {
+        return InitiativeRuleDocument.builder()
+                .id(INITIATIVE_ID)
+                .startDate(startDate)
+                .endDate(endDate)
+                .build();
     }
 }

@@ -47,6 +47,7 @@ public class RuleUpdate2InitiativeRuleMapper {
         BigDecimal percentage = mapPercentage(event.getRewardRule());
         return InitiativeRuleDocument.builder()
                 .id(event.getInitiativeId())
+                .initiativeName(event.getInitiativeName())
                 .policyVersion(InitiativeRuleDocument.POLICY_VERSION)
                 .rewardPercentage(percentage)
                 .beneficiaryType(general.getBeneficiaryType())

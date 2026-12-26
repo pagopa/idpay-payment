@@ -70,6 +70,7 @@ public class RewardRuleDocument2InitiativeRuleMapper {
         BigDecimal percentage = mapPercentage(requiredDocument(config, "rewardRule"));
         return InitiativeRuleDocument.builder()
                 .id(initiativeId)
+                .initiativeName(optionalString(config, "initiativeName"))
                 .policyVersion(InitiativeRuleDocument.POLICY_VERSION)
                 .rewardPercentage(percentage)
                 .beneficiaryType(beneficiaryType)

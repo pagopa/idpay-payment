@@ -8,9 +8,9 @@ import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
-import it.gov.pagopa.payment.model.InitiativeConfig;
-import it.gov.pagopa.payment.model.RewardRule;
-import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
@@ -30,7 +30,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
 
-import static it.gov.pagopa.payment.service.payment.common.CommonCreationServiceImpl.checkInitiativeType;
+import static it.gov.pagopa.payment.service.payment.common.CommonCreationServiceImpl.requireInitiative;
 import static it.gov.pagopa.payment.service.payment.common.CommonCreationServiceImpl.checkInitiativeValidPeriod;
 
 @Slf4j
@@ -40,7 +40,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private static final String ZONE_EUROPE_ROME = "Europe/Rome";
     private static final String BAR_CODE_CREATE_TRANSACTION = "BAR_CODE_CREATE_TRANSACTION";
     private final TransactionMapper transactionMapper;
-    private final RewardRuleRepository rewardRuleRepository;
+    private final InitiativeRuleStore initiativeRuleStore;
     private final AuditUtilities auditUtilities;
     private final TransactionService transactionService;
     private final CommonAuthServiceImpl commonAuthService;
@@ -50,7 +50,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private final int extendedAuthorizationExpirationMinutes;
 
 
-    BarCodeCreationServiceImpl(RewardRuleRepository rewardRuleRepository,
+    BarCodeCreationServiceImpl(InitiativeRuleStore initiativeRuleStore,
                                AuditUtilities auditUtilities,
                                TransactionMapper transactionMapper,
                                TransactionService transactionService,
@@ -60,7 +60,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                                @Value("${app.bar-code.expirations.extended-authorization-minutes}") int extendedAuthorizationExpirationMinutes
     ) {
         this.transactionMapper = transactionMapper;
-        this.rewardRuleRepository = rewardRuleRepository;
+        this.initiativeRuleStore = initiativeRuleStore;
         this.auditUtilities = auditUtilities;
         this.transactionService = transactionService;
         this.commonAuthService = commonAuthService;
@@ -86,8 +86,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
         try {
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
-            InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
-            requireMatchingInitiative(initiativeId, initiative);
+            InitiativeRuleDocument initiative = checkInitiative(trxBarCodeCreationRequest, today);
             Budget budget = readBeneficiaryBudget(initiativeId, initiative, userId);
             if (budget.availableCents() == 0) {
                 throw budgetExhausted(initiativeId);
@@ -128,9 +127,8 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         LocalDate today = LocalDate.now(ZoneId.of(ZONE_EUROPE_ROME));
 
         try {
-            InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
+            InitiativeRuleDocument initiative = checkInitiative(trxBarCodeCreationRequest, today);
             String initiativeId = trxBarCodeCreationRequest.getInitiativeId();
-            requireMatchingInitiative(initiativeId, initiative);
             Long requestedAmountCents = trxBarCodeCreationRequest.getVoucherAmountCents();
             checkVoucherAmountCents(initiativeId, requestedAmountCents);
             if (requestedAmountCents == null) {
@@ -158,7 +156,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         LocalDate today = LocalDate.now(ZoneId.of(ZONE_EUROPE_ROME));
 
         try {
-            InitiativeConfig initiative = checkInitiative(trxBarCodeCreationRequest, today);
+            InitiativeRuleDocument initiative = checkInitiative(trxBarCodeCreationRequest, today);
             return transactionMapper.transactionBarCodeCreationRequestToTransaction(
                     trxBarCodeCreationRequest, channel, userId, initiative != null ? initiative.getInitiativeName() : null, new HashMap<>(), true, trxEndDate);
 
@@ -186,7 +184,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
 
     @NotNull
     private Transaction generateAndSaveTransaction(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, String channel,
-                                                   String userId, boolean extendedAuthorization, InitiativeConfig initiative,
+                                                   String userId, boolean extendedAuthorization, InitiativeRuleDocument initiative,
                                                    int standardExpirationMinutes) {
         OffsetDateTime trxEndDate = null;
         Transaction transaction = transactionMapper.transactionBarCodeCreationRequestToTransaction(
@@ -200,11 +198,11 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         return transaction;
     }
 
-    public OffsetDateTime calculateTrxEndDate(Transaction transaction,  InitiativeConfig initiative) {
+    public OffsetDateTime calculateTrxEndDate(Transaction transaction,  InitiativeRuleDocument initiative) {
         return calculateTrxEndDate(transaction, initiative, authorizationExpirationMinutes);
     }
 
-    private OffsetDateTime calculateTrxEndDate(Transaction transaction, InitiativeConfig initiative, int standardExpirationMinutes) {
+    private OffsetDateTime calculateTrxEndDate(Transaction transaction, InitiativeRuleDocument initiative, int standardExpirationMinutes) {
         if (Boolean.FALSE.equals(transaction.getExtendedAuthorization())){
             return transaction.getTrxDate().plusMinutes(standardExpirationMinutes);
         }
@@ -221,7 +219,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
         return offsetEndDate.with(LocalTime.of(23, 59, 59));
     }
 
-    private Duration resolveExtendedAuthorizationDuration(InitiativeConfig initiative) {
+    private Duration resolveExtendedAuthorizationDuration(InitiativeRuleDocument initiative) {
         Integer voucherDurationDays = initiative != null ? initiative.getVoucherDurationDays() : null;
         if (voucherDurationDays != null && voucherDurationDays > 0) {
             return Duration.ofDays(voucherDurationDays);
@@ -230,34 +228,41 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     }
 
 
-    private InitiativeConfig checkInitiative(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, LocalDate today) {
-        InitiativeConfig initiative;
+    private InitiativeRuleDocument checkInitiative(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, LocalDate today) {
+        InitiativeRuleDocument initiative;
         try {
-            initiative = rewardRuleRepository.findById(trxBarCodeCreationRequest.getInitiativeId())
-                    .map(RewardRule::getInitiativeConfig)
-                    .orElse(null);
+            initiative = initiativeRuleStore.findById(trxBarCodeCreationRequest.getInitiativeId()).orElse(null);
         } catch (ConversionException | MappingException e) {
             throw BarcodeBudgetPolicyService.policyUnavailable(e);
         }
 
-        checkInitiativeType(trxBarCodeCreationRequest.getInitiativeId(), initiative, getFlow());
+        requireInitiative(trxBarCodeCreationRequest.getInitiativeId(), initiative, getFlow());
 
         checkInitiativeValidPeriod(today, initiative, getFlow());
         return initiative;
     }
 
-    private Budget readBeneficiaryBudget(String initiativeId, InitiativeConfig initiative, String userId) {
-        var beneficiaryType = BarcodeBudgetService.requireBeneficiaryType(initiative.getBeneficiaryType());
+    private Budget readBeneficiaryBudget(String initiativeId, InitiativeRuleDocument initiative, String userId) {
+        var beneficiaryType = BarcodeBudgetService.requireBeneficiaryType(parseBeneficiaryType(initiative.getBeneficiaryType()));
         var wallet = commonAuthService.checkWalletStatusAndReturn(initiativeId, userId);
         var key = barcodeBudgetService.resolveBudgetKey(
                 initiativeId, beneficiaryType, userId, wallet.getFamilyId());
         return BarcodeBudgetService.toEvaluatorBudget(barcodeBudgetService.readBudget(key));
     }
 
-    private static void requireMatchingInitiative(String initiativeId, InitiativeConfig initiative) {
-        if (!initiativeId.equals(initiative.getInitiativeId())) {
-            throw BarcodeBudgetPolicyService.policyUnavailable(
-                    new IllegalArgumentException("initiativeConfig must match the requested initiative"));
+    /**
+     * The policy document stores the beneficiary type as a string (write-validated to PF/NF);
+     * the budget key needs the enum. An unexpected value is a policy-unavailable condition,
+     * as it was when the typed shared-document model failed to convert it.
+     */
+    private static BeneficiaryType parseBeneficiaryType(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return BeneficiaryType.valueOf(raw);
+        } catch (IllegalArgumentException e) {
+            throw BarcodeBudgetPolicyService.policyUnavailable(e);
         }
     }
 

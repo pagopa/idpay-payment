@@ -50,6 +50,7 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
                 .append("trxRule", new Document())));
 
         assertEquals(ELETTRO_ID, document.getId());
+        assertEquals("Fixture", document.getInitiativeName());
         assertEquals(InitiativeRuleDocument.POLICY_VERSION, document.getPolicyVersion());
         assertEquals(new BigDecimal("30"), document.getRewardPercentage());
         assertEquals("NF", document.getBeneficiaryType());
