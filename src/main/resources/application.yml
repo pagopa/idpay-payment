@@ -29,7 +29,7 @@ spring:
         connection-string: ${AZURE_SERVICEBUS_CONNECTION_STRING}
         queue-name: ${AZURE_SERVICEBUS_QUEUE_NAME:idpay-payment-timeout}
     function:
-      definition: errors;transactionOutcome;consumerCommands;paymentTimeoutConsumer
+      definition: errors;transactionOutcome;consumerCommands;paymentTimeoutConsumer;ruleUpdateConsumer
     stream:
       binders:
         servicebus-payment-timeout-request:
@@ -57,6 +57,14 @@ spring:
               brokers: ${KAFKA_COMMANDS_BROKER:${KAFKA_BROKER:}}
               configuration:
                 sasl.jaas.config: ${KAFKA_COMMANDS_SASL_JAAS_CONFIG:}
+        kafka-rule-update:
+          type: kafka
+          environment:
+            spring.cloud.stream.kafka.binder:
+              brokers: ${KAFKA_RULE_UPDATE_BROKER:${KAFKA_BROKER:}}
+              configuration:
+                sasl.jaas.config: ${KAFKA_RULE_UPDATE_SASL_JAAS_CONFIG:}
+                key.serializer: org.apache.kafka.common.serialization.StringSerializer
       bindings:
         paymentTimeoutConsumer-in-0:
           destination: ${SERVICEBUS_PAYMENT_TIMEOUT_REQUEST_TOPIC:idpay-payment-timeout}
@@ -75,6 +83,11 @@ spring:
           content-type: ${KAFKA_CONTENT_TYPE:application/json}
           destination: ${KAFKA_COMMANDS_TOPIC:idpay-commands}
           group: ${KAFKA_COMMANDS_GROUP_ID:idpay-commands-payment-consumer-group}
+        ruleUpdateConsumer-in-0:
+          binder: kafka-rule-update
+          content-type: ${KAFKA_CONTENT_TYPE:application/json}
+          destination: ${KAFKA_RULE_UPDATE_TOPIC:idpay-rule-update}
+          group: ${KAFKA_RULE_UPDATE_GROUP_ID:idpay-rule-update-payment-consumer-group}
       kafka:
         binder:
           auto-create-topics: false
@@ -116,6 +129,22 @@ spring:
                   ms: ${KAFKA_COMMANDS_REQUEST_CONNECTION_TIMEOUT_MS:${KAFKA_CONSUMER_CONFIG_CONNECTION_TIMEOUT_MS:100000}}
               standardHeaders: ${KAFKA_COMMANDS_STANDARD_HEADERS:${KAFKA_CONSUMER_CONFIG_STANDARD_HEADERS:both}}
               startOffset: ${KAFKA_COMMANDS_REQUEST_START_OFFSET:${KAFKA_CONSUMER_CONFIG_START_OFFSET:earliest}}
+          ruleUpdateConsumer-in-0:
+            consumer:
+              autoCommitOffset: ${KAFKA_RULE_UPDATE_AUTO_COMMIT:${KAFKA_CONSUMER_CONFIG_AUTO_COMMIT:true}}
+              configuration:
+                connections.max.idle.ms: ${KAFKA_RULE_UPDATE_REQUEST_CONNECTIONS_MAX_IDLE_MS:${KAFKA_CONSUMER_CONFIG_CONNECTIONS_MAX_IDLE_MS:180000}}
+                max.poll:
+                  interval.ms: ${KAFKA_RULE_UPDATE_INTERVAL_TIMEOUT_MS:${KAFKA_CONFIG_MAX_POLL_INTERVAL_TIMEOUT_MS:300000}}
+                  records: ${KAFKA_RULE_UPDATE_MAX_POLL_SIZE:${KAFKA_CONSUMER_CONFIG_MAX_POLL_SIZE:500}}
+                socket.connection.setup.timeout:
+                  max.ms: ${KAFKA_RULE_UPDATE_REQUEST_CONNECTION_TIMEOUT_MAX_MS:${KAFKA_CONSUMER_CONFIG_CONNECTION_TIMEOUT_MAX_MS:200000}}
+                  ms: ${KAFKA_RULE_UPDATE_REQUEST_CONNECTION_TIMEOUT_MS:${KAFKA_CONSUMER_CONFIG_CONNECTION_TIMEOUT_MS:100000}}
+              standardHeaders: ${KAFKA_RULE_UPDATE_STANDARD_HEADERS:${KAFKA_CONSUMER_CONFIG_STANDARD_HEADERS:both}}
+              # Latest for a new consumer group: history is covered by the backfill,
+              # and replaying the whole topic would resurrect policies of deleted initiatives
+              # (deletions travel on idpay-commands, not on this topic).
+              startOffset: ${KAFKA_RULE_UPDATE_REQUEST_START_OFFSET:${KAFKA_CONSUMER_CONFIG_START_OFFSET:latest}}
   datasource:
     url: ${POSTGRES_URL}?currentSchema=idpay-pagamenti
     username: ${POSTGRES_USERNAME:idpaydbadmin}
