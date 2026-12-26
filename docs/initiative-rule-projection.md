@@ -181,8 +181,7 @@ evaluation itself is fully Payment-local and no longer depends on the calculator
 
 ## Assumptions worth reviewing
 
-- `enabled: false` is treated as "remove the policy" (the portal schema describes it as
-  "indicates the initiative isn't deleted before publication"); the event `status` is ignored.
+- `enabled: false` is treated as "remove the policy" — **confirmed with the domain owner (2026-12-26):** initiatives have no pause state, the flag always means "gone", removal is correct. The event `status` is ignored.
 - `REJECTED` removes the existing policy document (fail loudly at spend time, matching today's
   503 semantics, with the alert moved to publish time). `MALFORMED` keeps the last good
   projection. If a portal contract change makes many events invalid at once, expect document
