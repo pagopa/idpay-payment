@@ -6,6 +6,7 @@ import it.gov.pagopa.common.web.exception.ServiceException;
 import it.gov.pagopa.payment.connector.event.trx.TransactionNotifierService;
 import it.gov.pagopa.payment.connector.rest.merchant.MerchantConnector;
 import it.gov.pagopa.payment.connector.rest.reward.RewardCalculatorConnector;
+import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.AuthPaymentDTO;
 import it.gov.pagopa.payment.dto.CancelTransactionAuditDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
@@ -146,13 +147,15 @@ public class CommonCancelServiceImpl {
     }
 
     private void cancelLegacyTransaction(Transaction transaction) {
-        if (SyncTrxStatus.CREATED.equals(transaction.getStatus()) || SyncTrxStatus.IDENTIFIED.equals(transaction.getStatus())) {
+        if (SyncTrxStatus.IDENTIFIED.equals(transaction.getStatus())) {
             transaction.setStatus(SyncTrxStatus.CANCELLED);
             transaction.incrementTransactionRevision();
             transactionRepository.save(transaction);
         } else if (SyncTrxStatus.AUTHORIZED.equals(transaction.getStatus())) {
             handleAuthorizedTransaction(transaction);
-        } else if (!SyncTrxStatus.INVOICED.equals(transaction.getStatus())) {
+        } else if (SyncTrxStatus.INVOICED.equals(transaction.getStatus())) {
+            // no-op
+        } else {
             throw BarcodeCancellationTransaction.notCancellable(transaction.getId());
         }
     }

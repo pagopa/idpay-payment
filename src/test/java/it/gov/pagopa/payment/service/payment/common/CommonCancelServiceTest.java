@@ -95,7 +95,7 @@ class CommonCancelServiceImplTest {
   }
 
   @Test
-  @DisplayName("cancelTransaction - Merchant o Acquirer errati (MerchantOrAcquirerNotAllowedException)")
+  @DisplayName("cancelTransaction - Merchant mismatch")
   void testCancelTransaction_MerchantMismatch() {
     Transaction trx = createTransaction(SyncTrxStatus.CREATED);
     trx.setMerchantId("WRONG_MERCHANT");
@@ -108,19 +108,6 @@ class CommonCancelServiceImplTest {
     verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
   }
 
-  @Test
-  @DisplayName("cancelTransaction - Cancellazione immediata (Stato CREATED)")
-  void testCancelTransaction_ImmediatelyDeletable_Created() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
-
-    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
-
-    commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID);
-
-    assertEquals(SyncTrxStatus.CANCELLED, trx.getStatus());
-    verify(transactionRepository).save(trx);
-    verify(auditUtilities).logCancelTransaction(any(CancelTransactionAuditDTO.class));
-  }
 
   @Test
   @DisplayName("cancelTransaction - Cancellazione immediata (Stato IDENTIFIED)")
@@ -147,10 +134,11 @@ class CommonCancelServiceImplTest {
     assertEquals(SyncTrxStatus.INVOICED, trx.getStatus());
   }
 
-  @Test
-  @DisplayName("cancelTransaction - Stato non cancellabile (OperationNotAllowedException)")
-  void testCancelTransaction_OperationNotAllowed() {
-    Transaction trx = createTransaction(SyncTrxStatus.REJECTED);
+  @DisplayName("cancelTransaction - Stato non cancellabile")
+  @ParameterizedTest
+  @ValueSource(strings = {"CREATED", "AUTHORIZATION_REQUESTED", "REJECTED", "EXPIRED", "CAPTURED", "REWARDED", "REFUNDED"})
+  void testCancelTransaction_OperationNotAllowed(String status) {
+    Transaction trx = createTransaction(SyncTrxStatus.valueOf(status));
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
 
@@ -293,14 +281,12 @@ class CommonCancelServiceImplTest {
   @Test
   @DisplayName("cancelTransaction - Merchant ID null or empty should not throw mismatch error")
   void testCancelTransaction_MerchantIdEmpty() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
+    Transaction trx = createTransaction(SyncTrxStatus.AUTHORIZED);
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
 
-    commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, "", ACQUIRER_ID, POS_ID);
-
-    assertEquals(SyncTrxStatus.CANCELLED, trx.getStatus());
-    verify(transactionRepository).save(trx);
+    assertDoesNotThrow(() -> commonCancelService.cancelTransaction(
+      INITIATIVE_ID, TRX_ID, "", ACQUIRER_ID, POS_ID));
   }
 
   @Test
@@ -362,7 +348,7 @@ class CommonCancelServiceImplTest {
   void testRejectPendingTransactions() {
     Transaction trx1 = createTransaction(SyncTrxStatus.AUTHORIZED);
     trx1.setId("TRX_1");
-    Transaction trx2 = createTransaction(SyncTrxStatus.CREATED);
+    Transaction trx2 = createTransaction(SyncTrxStatus.AUTHORIZED);
     trx2.setId("TRX_2");
 
     when(transactionRepository.findByStatusAndUpdateDateBefore(eq(SyncTrxStatus.AUTHORIZED), any(), any(Pageable.class)))
