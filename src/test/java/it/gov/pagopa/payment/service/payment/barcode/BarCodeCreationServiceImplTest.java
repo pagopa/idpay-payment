@@ -6,6 +6,7 @@ import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeResponse;
 import it.gov.pagopa.payment.dto.mapper.TransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.BeneficiaryBudgetPolicyUnavailableException;
 import it.gov.pagopa.payment.exception.custom.BudgetExhaustedException;
 import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
@@ -133,6 +134,29 @@ class BarCodeCreationServiceImplTest {
 
         Assertions.assertNotNull(result);
         Assertions.assertEquals(trxCreated, result);
+    }
+
+    @Test
+    void createExtendedTransaction_PolicyUnavailableForUnusableBeneficiaryType() {
+        // The projection write-validates beneficiaryType to PF/NF, but the reader must still fail
+        // loudly (503) on a stored document that does not satisfy the contract, never enforce it.
+        TransactionBarCodeCreationRequest trxCreationReq = TransactionBarCodeCreationRequest.builder()
+                .initiativeId("INITIATIVEID")
+                .build();
+
+        InitiativeRuleDocument initiative = buildInitiative("INITIATIVEID");
+        initiative.setBeneficiaryType("XX");
+        when(initiativeRuleStore.findById("INITIATIVEID")).thenReturn(Optional.of(initiative));
+
+        BeneficiaryBudgetPolicyUnavailableException result = Assertions.assertThrows(
+                BeneficiaryBudgetPolicyUnavailableException.class,
+                () -> barCodeCreationService.createExtendedTransaction(
+                        trxCreationReq,
+                        RewardConstants.TRX_CHANNEL_BARCODE,
+                        "USERID"));
+
+        Assertions.assertEquals(
+                PaymentConstants.ExceptionCode.PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE, result.getCode());
     }
 
     @Test

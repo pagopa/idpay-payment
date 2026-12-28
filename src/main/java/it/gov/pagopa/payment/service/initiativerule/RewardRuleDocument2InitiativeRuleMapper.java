@@ -100,6 +100,7 @@ public class RewardRuleDocument2InitiativeRuleMapper {
         String initiativeId = switch (rawId) {
             case String id -> id;
             case ObjectId objectId -> objectId.toHexString();
+            case null -> null;
             default -> null;
         };
         if (initiativeId == null || initiativeId.isBlank()) {

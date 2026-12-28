@@ -38,6 +38,7 @@ public class RewardRuleDocumentReader {
         return switch (rule.get("_id")) {
             case String id -> id;
             case ObjectId objectId -> objectId.toHexString();
+            case null -> null;
             default -> null;
         };
     }

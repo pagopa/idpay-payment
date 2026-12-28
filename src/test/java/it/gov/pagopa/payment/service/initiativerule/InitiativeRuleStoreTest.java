@@ -127,10 +127,12 @@ class InitiativeRuleStoreTest {
 
     @Test
     void rejectsDocumentsWithoutIdOrSourceUpdateDate() {
-        InitiativeRuleDocument withoutId = policy(FIRST).id(" ").build();
+        InitiativeRuleDocument blankId = policy(FIRST).id(" ").build();
+        InitiativeRuleDocument nullId = policy(FIRST).id(null).build();
         InitiativeRuleDocument withoutSourceUpdateDate = policy(FIRST).sourceUpdateDate(null).build();
 
-        assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(withoutId));
+        assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(blankId));
+        assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(nullId));
         assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(withoutSourceUpdateDate));
     }
 

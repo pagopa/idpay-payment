@@ -209,6 +209,60 @@ class InitiativeRuleProjectionServiceTest {
     }
 
     @Test
+    void alertsAndKeepsTheLastGoodProjectionForNullPayload() {
+        stubSourceBinding();
+        // A JSON null parses into a null event: same MALFORMED contract as an unparseable payload.
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw("null"));
+
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, outcome);
+        verifyNoInteractions(store);
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void alertsForEventWithoutUpdateDate() {
+        stubSourceBinding();
+        // Renaming the key makes the field absent from the event (the renamed key is ignored as unknown).
+        String payload = validDiscountEvent().replace("\"updateDate\":", "\"updateDateX\":");
+
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, service.consume(raw(payload)));
+        verifyNoInteractions(store);
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void alertsForEventWithoutGeneral() {
+        stubSourceBinding();
+        String payload = validDiscountEvent().replace("\"general\":", "\"generalX\":");
+
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, service.consume(raw(payload)));
+        verifyNoInteractions(store);
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void alertsForEventWithoutRewardRule() {
+        stubSourceBinding();
+        String payload = validDiscountEvent().replace("\"rewardRule\":", "\"rewardRuleX\":");
+
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, service.consume(raw(payload)));
+        verifyNoInteractions(store);
+        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
+    }
+
+    @Test
+    void skipsRefundWithoutStalePolicyQuietly() {
+        String payload = validDiscountEvent().replace("\"DISCOUNT\"", "\"REFUND\"");
+        when(store.deleteById(INITIATIVE_ID)).thenReturn(false);
+
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.REFUND_INITIATIVE, outcome);
+        verify(store).deleteById(INITIATIVE_ID);
+        verifyNoInteractions(errorNotifierService);
+    }
+
+    @Test
     void deletesThePolicyOnTheInitiativeDeletionCommand() {
         when(store.deleteById(INITIATIVE_ID)).thenReturn(true);
 

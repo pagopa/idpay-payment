@@ -159,6 +159,27 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
     }
 
     @Test
+    void rejectsNullDocument() {
+        InitiativeRuleNotRepresentedException exception =
+                assertThrows(InitiativeRuleNotRepresentedException.class, () -> mapper.map(null));
+
+        assertTrue(exception.getMessage().contains("reward_rule document is required"));
+    }
+
+    @Test
+    void rejectsDocumentsWithoutAUsableId() {
+        Document missingId = new Document("updateDate", UPDATE).append("initiativeConfig", config(ELETTRO_ID));
+        Document integerId = new Document("_id", 42).append("updateDate", UPDATE)
+                .append("initiativeConfig", config(ELETTRO_ID));
+
+        for (Document rule : List.of(missingId, integerId)) {
+            InitiativeRuleNotRepresentedException exception =
+                    assertThrows(InitiativeRuleNotRepresentedException.class, () -> mapper.map(rule));
+            assertTrue(exception.getMessage().contains("must be a string or ObjectId"));
+        }
+    }
+
+    @Test
     void identifiesRefundInitiativesForSilentSkip() {
         assertTrue(RewardRuleDocument2InitiativeRuleMapper.isRefund(
                 rule("refund-id", config("refund-id").append("initiativeRewardType", "REFUND")
@@ -195,6 +216,10 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
                         "beneficiaryType must be PF or NF"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("beneficiaryType", "other"),
                         "beneficiaryType must be PF or NF"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("beneficiaryType", ""),
+                        "must be a nonblank string"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("beneficiaryType", 42),
+                        "must be a nonblank string"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).remove("startDate"), "startDate"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).remove("endDate"), "endDate"),
                 Arguments.of((Consumer<Document>) rule -> {
@@ -239,7 +264,22 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("dynamicVoucherEnabled", "true"),
                         "dynamicVoucherEnabled"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("extendedVoucherEnabled", "false"),
-                        "extendedVoucherEnabled"));
+                        "extendedVoucherEnabled"),
+                // Wrong BSON shapes and lossy numbers must be rejected, never silently coerced.
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("rewardRule", "not-a-document"),
+                        "must be a BSON document"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("startDate", "2026-05-27"),
+                        "must be a BSON date"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("organizationId", 42),
+                        "must be a string"),
+                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", null),
+                        "rewardValue is required"),
+                Arguments.of((Consumer<Document>) rule -> reward(rule).put("rewardValue", Double.POSITIVE_INFINITY),
+                        "must be finite"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("beneficiaryBudgetCents", 20000.5),
+                        "must be an integer value"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("voucherDurationDays", 30.5),
+                        "must be an integer value"));
     }
 
     private static Document rule(String initiativeId, Document config) {
