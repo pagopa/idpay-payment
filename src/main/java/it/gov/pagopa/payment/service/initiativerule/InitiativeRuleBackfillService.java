@@ -47,23 +47,21 @@ public class InitiativeRuleBackfillService {
         int skippedRefund = 0;
         int rejected = 0;
         for (Document rule : rules) {
-            String initiativeId = RewardRuleDocumentReader.initiativeIdOf(rule);
             if (RewardRuleDocument2InitiativeRuleMapper.isRefund(rule)) {
                 skippedRefund++;
                 continue;
             }
-            InitiativeRuleDocument document;
+            String initiativeId = RewardRuleDocumentReader.initiativeIdOf(rule);
             try {
-                document = mapper.map(rule);
+                InitiativeRuleDocument document = mapper.map(rule);
+                if (store.upsertOrderSafe(document) == InitiativeRuleStore.WriteOutcome.APPLIED) {
+                    projected++;
+                }
             } catch (InitiativeRuleNotRepresentedException e) {
                 rejected++;
                 rejections.add("%s: %s".formatted(initiativeId, e.getMessage()));
                 log.error("[INITIATIVE_RULE_BACKFILL] Initiative {} is not representable: {}", initiativeId,
                         e.getMessage());
-                continue;
-            }
-            if (store.upsertOrderSafe(document) == InitiativeRuleStore.WriteOutcome.APPLIED) {
-                projected++;
             }
         }
         Summary summary = new Summary(rules.size(), projected, skippedRefund, rejected, rejections);

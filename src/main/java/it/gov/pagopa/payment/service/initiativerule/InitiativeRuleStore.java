@@ -66,7 +66,7 @@ public class InitiativeRuleStore {
         try {
             mongoOperations.insert(incoming);
             return WriteOutcome.APPLIED;
-        } catch (DuplicateKeyException e) {
+        } catch (DuplicateKeyException _) {
             return WriteOutcome.IGNORED;
         }
     }
@@ -95,6 +95,7 @@ public class InitiativeRuleStore {
                 .set("productCaps", document.getProductCaps())
                 .set("voucherDurationDays", document.getVoucherDurationDays())
                 .set("dynamicVoucherEnabled", document.getDynamicVoucherEnabled())
+                .set("extendedVoucherEnabled", document.getExtendedVoucherEnabled())
                 .set("authorizationExpirationMinutes", document.getAuthorizationExpirationMinutes())
                 .set("pdfVoucherTemplate", document.getPdfVoucherTemplate())
                 .set("pdfLogoURL", document.getPdfLogoURL())

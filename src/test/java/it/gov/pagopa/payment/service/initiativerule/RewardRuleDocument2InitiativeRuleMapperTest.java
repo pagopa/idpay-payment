@@ -137,8 +137,8 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
     @Test
     void mapsAnObjectIdKeyedDocument() {
         ObjectId objectId = new ObjectId();
-        InitiativeRuleDocument document = mapper.map(rule(objectId.toHexString(),
-                config(objectId.toHexString()).append("rewardRule", reward("30")), null, objectId));
+        InitiativeRuleDocument document = mapper.map(rule(config(objectId.toHexString())
+                .append("rewardRule", reward("30")), null, objectId));
 
         assertEquals(objectId.toHexString(), document.getId());
     }
@@ -147,7 +147,7 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
     void ignoresUnknownSharedDocumentFields() {
         // Parity decision: the projection enforces the semantic contract, not a whitelist of field
         // names; unknown calculator/portal additions must not block the backfill.
-        InitiativeRuleDocument document = mapper.map(rule(ELETTRO_ID,
+        InitiativeRuleDocument document = mapper.map(rule(
                 config(ELETTRO_ID)
                         .append("rewardRule", reward("30"))
                         .append("trxRule", new Document())
@@ -243,10 +243,10 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
     }
 
     private static Document rule(String initiativeId, Document config) {
-        return rule(initiativeId, config, null, initiativeId);
+        return rule(config, null, initiativeId);
     }
 
-    private static Document rule(String initiativeId, Document config, Document topLevelOverrides, Object id) {
+    private static Document rule(Document config, Document topLevelOverrides, Object id) {
         Document rule = new Document("_id", id)
                 .append("updateDate", UPDATE);
         if (topLevelOverrides != null) {

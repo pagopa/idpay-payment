@@ -1,7 +1,6 @@
 package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.config.KafkaConfiguration;
-import it.gov.pagopa.payment.dto.event.RuleUpdateEventDTO;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,30 +82,30 @@ class InitiativeRuleProjectionServiceTest {
         // the voucher fields below; the live payload does (voucher_dinamico fixture). The projection
         // must ignore the unmodeled fields and still project the modeled voucher settings.
         String payload = validDiscountEvent()
-                .replace("\"organizationId\": \"organization\",",
-                        "\"organizationId\": \"organization\",\n"
-                        + "    \"organizationVat\": \"IT01234567892\",\n"
-                        + "    \"createdBy\": \"user-id\",\n"
-                        + "    \"updatedBy\": \"user-id\",\n"
-                        + "    \"creationDate\": \"2026-01-01T00:00:00Z\",\n"
-                        + "    \"emailFlux\": \"notify@example.com\",\n"
-                        + "    \"atecoCodes\": [\"01.11.00\"],\n"
-                        + "    \"additionalInfo\": {\"serviceId\": \"JLCBZFP5X6997R5QRZM08Z1O1W\"},\n"
-                        + "    \"beneficiaryRule\": {\"apiKeyClientId\": \"api-key\"},\n"
-                        + "    \"refundRule\": {\"timeParameter\": {\"timeType\": \"DAILY\"}},")
-                .replace("\"voucherDurationDays\": 30",
-                        "\"voucherDurationDays\": 30,\n"
-                        + "    \"budgetCents\": 5000000,\n"
-                        + "    \"beneficiaryKnown\": false,\n"
-                        + "    \"rankingEnabled\": false,\n"
-                        + "    \"rankingStartDate\": \"2026-04-01\",\n"
-                        + "    \"rankingEndDate\": \"2026-04-30\",\n"
-                        + "    \"descriptionMap\": {\"it\": \"Test initiative\"},\n"
-                        + "    \"initiativeSeries\": \"SERIES_2024\",\n"
-                        + "    \"checkPastOnboardingsSeries\": false,\n"
-                        + "    \"dynamicVoucherEnabled\": true,\n"
-                        + "    \"extendedVoucherEnabled\": false,\n"
-                        + "    \"authorizationExpirationMinutes\": 12");
+                .replace("\"organizationId\": \"organization\",", """
+                        "organizationId": "organization",
+                        "organizationVat": "IT01234567892",
+                        "createdBy": "user-id",
+                        "updatedBy": "user-id",
+                        "creationDate": "2026-01-01T00:00:00Z",
+                        "emailFlux": "notify@example.com",
+                        "atecoCodes": ["01.11.00"],
+                        "additionalInfo": {"serviceId": "JLCBZFP5X6997R5QRZM08Z1O1W"},
+                        "beneficiaryRule": {"apiKeyClientId": "api-key"},
+                        "refundRule": {"timeParameter": {"timeType": "DAILY"}},""")
+                .replace("\"voucherDurationDays\": 30", """
+                        "voucherDurationDays": 30,
+                        "budgetCents": 5000000,
+                        "beneficiaryKnown": false,
+                        "rankingEnabled": false,
+                        "rankingStartDate": "2026-04-01",
+                        "rankingEndDate": "2026-04-30",
+                        "descriptionMap": {"it": "Test initiative"},
+                        "initiativeSeries": "SERIES_2024",
+                        "checkPastOnboardingsSeries": false,
+                        "dynamicVoucherEnabled": true,
+                        "extendedVoucherEnabled": false,
+                        "authorizationExpirationMinutes": 12""");
 
         InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
 

@@ -40,7 +40,7 @@ class InitiativeRuleStoreTest {
 
     @Test
     void insertsWhenAbsentAndReadsBackById() {
-        InitiativeRuleDocument document = policy(FIRST).build();
+        InitiativeRuleDocument document = policy(FIRST).extendedVoucherEnabled(false).build();
 
         assertEquals(InitiativeRuleStore.WriteOutcome.APPLIED, store.upsertOrderSafe(document));
 
@@ -55,6 +55,7 @@ class InitiativeRuleStoreTest {
         assertEquals(20000L, stored.getBeneficiaryBudgetCents());
         assertEquals(30, stored.getVoucherDurationDays());
         assertEquals(true, stored.getDynamicVoucherEnabled());
+        assertEquals(false, stored.getExtendedVoucherEnabled());
         assertEquals(12, stored.getAuthorizationExpirationMinutes());
         assertEquals("DEC26", stored.getPdfVoucherTemplate());
         assertEquals("https://example.test/logo.png", stored.getPdfLogoURL());
@@ -104,13 +105,15 @@ class InitiativeRuleStoreTest {
 
     @Test
     void replacesNullableFieldsOnUpdate() {
-        store.upsertOrderSafe(policy(FIRST).productCaps(Map.of("type-a", 1000L)).maxAuthorizations(2L).build());
+        store.upsertOrderSafe(policy(FIRST).productCaps(Map.of("type-a", 1000L)).maxAuthorizations(2L)
+                .extendedVoucherEnabled(false).build());
 
         store.upsertOrderSafe(policy(SECOND).productCaps(null).maxAuthorizations(null).build());
 
         InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertNull(stored.getProductCaps());
         assertNull(stored.getMaxAuthorizations());
+        assertNull(stored.getExtendedVoucherEnabled());
     }
 
     @Test
@@ -124,9 +127,11 @@ class InitiativeRuleStoreTest {
 
     @Test
     void rejectsDocumentsWithoutIdOrSourceUpdateDate() {
-        assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(policy(FIRST).id(" ").build()));
-        assertThrows(IllegalArgumentException.class,
-                () -> store.upsertOrderSafe(policy(FIRST).sourceUpdateDate(null).build()));
+        InitiativeRuleDocument withoutId = policy(FIRST).id(" ").build();
+        InitiativeRuleDocument withoutSourceUpdateDate = policy(FIRST).sourceUpdateDate(null).build();
+
+        assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(withoutId));
+        assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(withoutSourceUpdateDate));
     }
 
     private static InitiativeRuleDocument.InitiativeRuleDocumentBuilder policy(OffsetDateTime sourceUpdateDate) {

@@ -67,8 +67,9 @@ class RetrieveActiveBarcodeTest {
     }
 
     private void mockInitiativeRule(boolean toIncluded, String initiativeId) {
-        // The projection normalizes the trxCount upper bound at write time (toIncluded ? to : to - 1;
-        // here to = 2), so the document carries the value the reader used to compute from trxRule.
+        // The projection normalizes the trxCount upper bound at write time (an inclusive upper
+        // bound is kept, an exclusive one is decremented; here to = 2), so the document carries
+        // the value the reader used to compute from trxRule.
         InitiativeRuleDocument initiative = InitiativeRuleDocument.builder()
                 .id(initiativeId)
                 .maxAuthorizations(toIncluded ? 2L : 1L)
@@ -372,30 +373,6 @@ class RetrieveActiveBarcodeTest {
         // Given
         // No maxAuthorizations on the document = no upper bound (the old reader left maxTrx null
         // when trxCount defined no upper bound).
-        InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
-        when(initiativeRuleStore.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
-
-
-        Transaction trxAuth1 = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZED);
-        Transaction trxAuth2 = TransactionFaker.mockInstance(3, SyncTrxStatus.AUTHORIZED);
-        Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
-
-
-        givenUserBarcodeTransactions(trxAuth1, trxAuth2, trxCreated);
-
-        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trxCreated);
-
-        //When
-        TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
-
-        //Then
-        Assertions.assertNotNull(result);
-        Assertions.assertEquals(trxExpected, result);
-    }
-
-    @Test
-    void findOldestNoAuthorized_FindWithoutAuthTrxCountLimits(){
-        // Given
         InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
         when(initiativeRuleStore.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
 
