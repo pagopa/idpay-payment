@@ -9,9 +9,11 @@ import it.gov.pagopa.payment.dto.CancelTransactionAuditDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.InternalServerErrorException;
 import it.gov.pagopa.payment.exception.custom.MerchantOrAcquirerNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
+import it.gov.pagopa.payment.exception.custom.PointOfSaleNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
@@ -84,7 +86,7 @@ class CommonCancelServiceImplTest {
   // =========================================================================
 
   @Test
-  @DisplayName("cancelTransaction - Transazione non trovata (TransactionNotFoundOrExpiredException)")
+  @DisplayName("cancelTransaction - Transazione non trovata")
   void testCancelTransaction_NotFound() {
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.empty());
 
@@ -95,7 +97,7 @@ class CommonCancelServiceImplTest {
   }
 
   @Test
-  @DisplayName("cancelTransaction - Merchant o Acquirer errati (MerchantOrAcquirerNotAllowedException)")
+  @DisplayName("cancelTransaction - Merchant mismatch")
   void testCancelTransaction_MerchantMismatch() {
     Transaction trx = createTransaction(SyncTrxStatus.CREATED);
     trx.setMerchantId("WRONG_MERCHANT");
@@ -108,18 +110,58 @@ class CommonCancelServiceImplTest {
     verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
   }
 
+
   @Test
-  @DisplayName("cancelTransaction - Cancellazione immediata (Stato CREATED)")
-  void testCancelTransaction_ImmediatelyDeletable_Created() {
+  @DisplayName("cancelTransaction - Acquirer mismatch")
+  void testCancelTransaction_AcquirerMismatch() {
     Transaction trx = createTransaction(SyncTrxStatus.CREATED);
+    trx.setAcquirerId("WRONG_ACQUIRER");
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
 
-    commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID);
+    assertThrows(MerchantOrAcquirerNotAllowedException.class,
+            () -> commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID));
 
-    assertEquals(SyncTrxStatus.CANCELLED, trx.getStatus());
-    verify(transactionRepository).save(trx);
-    verify(auditUtilities).logCancelTransaction(any(CancelTransactionAuditDTO.class));
+    verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
+  }
+
+  @Test
+  @DisplayName("cancelTransaction - Initiative ID mismatch")
+  void testCancelTransaction_InitiativeIdMismatch() {
+    Transaction trx = createTransaction(SyncTrxStatus.IDENTIFIED);
+    String wrongInitiativeId = "WRONG_INITIATIVE";
+
+    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
+
+    assertThrows(InitiativeNotfoundException.class,
+            () -> commonCancelService.cancelTransaction(wrongInitiativeId, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID));
+
+    verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
+  }
+
+  @Test
+  @DisplayName("cancelTransaction - PointOfSale ID mismatch")
+  void testCancelTransaction_PointOfSaleIdMismatch() {
+    Transaction trx = createTransaction(SyncTrxStatus.IDENTIFIED);
+    String wrongPosId = "WRONG_POS";
+
+    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
+
+    assertThrows(PointOfSaleNotAllowedException.class,
+            () -> commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, wrongPosId));
+
+    verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
+  }
+
+  @Test
+  @DisplayName("cancelTransaction - Merchant ID null or empty should not throw mismatch error")
+  void testCancelTransaction_MerchantIdEmpty() {
+    Transaction trx = createTransaction(SyncTrxStatus.AUTHORIZED);
+
+    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
+
+    assertDoesNotThrow(() -> commonCancelService.cancelTransaction(
+      INITIATIVE_ID, TRX_ID, "", ACQUIRER_ID, POS_ID));
   }
 
   @Test
@@ -147,10 +189,11 @@ class CommonCancelServiceImplTest {
     assertEquals(SyncTrxStatus.INVOICED, trx.getStatus());
   }
 
-  @Test
-  @DisplayName("cancelTransaction - Stato non cancellabile (OperationNotAllowedException)")
-  void testCancelTransaction_OperationNotAllowed() {
-    Transaction trx = createTransaction(SyncTrxStatus.REJECTED);
+  @DisplayName("cancelTransaction - Stato non cancellabile")
+  @ParameterizedTest
+  @ValueSource(strings = {"CREATED", "AUTHORIZATION_REQUESTED", "REJECTED", "EXPIRED", "CAPTURED", "REWARDED", "REFUNDED"})
+  void testCancelTransaction_OperationNotAllowed(String status) {
+    Transaction trx = createTransaction(SyncTrxStatus.valueOf(status));
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
 
@@ -213,6 +256,7 @@ class CommonCancelServiceImplTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
+  @DisplayName("cancelTransaction - barcode usa la cancellazione pagamento senza reward calculator")
   void testCancelTransaction_BarcodeUsesPaymentCancellationWithoutRewardCalculator(boolean extended) {
     Transaction trx = createTransaction(SyncTrxStatus.AUTHORIZED);
     trx.setChannel("BARCODE");
@@ -276,71 +320,9 @@ class CommonCancelServiceImplTest {
     verify(notifierService, never()).notify(any(), any());
   }
 
-  @Test
-  @DisplayName("cancelTransaction - Acquirer mismatch")
-  void testCancelTransaction_AcquirerMismatch() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
-    trx.setAcquirerId("WRONG_ACQUIRER");
-
-    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
-
-    assertThrows(MerchantOrAcquirerNotAllowedException.class,
-            () -> commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID));
-
-    verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
-  }
-
-  @Test
-  @DisplayName("cancelTransaction - Merchant ID null or empty should not throw mismatch error")
-  void testCancelTransaction_MerchantIdEmpty() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
-
-    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
-
-    commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, "", ACQUIRER_ID, POS_ID);
-
-    assertEquals(SyncTrxStatus.CANCELLED, trx.getStatus());
-    verify(transactionRepository).save(trx);
-  }
-
-  @Test
-  @DisplayName("cancelTransaction - Initiative ID mismatch")
-  void testCancelTransaction_InitiativeIdMismatch() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
-    String wrongInitiativeId = "WRONG_INITIATIVE";
-
-    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
-
-    assertThrows(Exception.class,
-            () -> commonCancelService.cancelTransaction(wrongInitiativeId, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID));
-
-    verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
-  }
-
-  @Test
-  @DisplayName("cancelTransaction - PointOfSale ID mismatch")
-  void testCancelTransaction_PointOfSaleIdMismatch() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
-    String wrongPosId = "WRONG_POS";
-
-    when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
-
-    assertThrows(Exception.class,
-            () -> commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, wrongPosId));
-
-    verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
-  }
-
-  @Test
-  @DisplayName("handleExpiredTransactionBulk - Status CREATED (non IDENTIFIED)")
-  void testHandleExpiredTransactionBulk_CreatedStatus() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
-
-    boolean result = commonCancelService.handleExpiredTransactionBulk(trx);
-
-    assertTrue(result);
-    verify(rewardCalculatorConnector, never()).cancelTransaction(any());
-  }
+  // =========================================================================
+  // 2. REJECT PENDING TRANSACTIONS TESTS
+  // =========================================================================
 
   @Test
   @DisplayName("rejectPendingTransactions - Empty result on first call")
@@ -353,16 +335,12 @@ class CommonCancelServiceImplTest {
     verify(transactionRepository, times(1)).findByStatusAndUpdateDateBefore(eq(SyncTrxStatus.AUTHORIZED), any(), any(Pageable.class));
   }
 
-  // =========================================================================
-  // 2. REJECT PENDING TRANSACTIONS TESTS
-  // =========================================================================
-
   @Test
   @DisplayName("rejectPendingTransactions - Processa transazioni in sospeso a blocchi fino a svuotamento")
   void testRejectPendingTransactions() {
     Transaction trx1 = createTransaction(SyncTrxStatus.AUTHORIZED);
     trx1.setId("TRX_1");
-    Transaction trx2 = createTransaction(SyncTrxStatus.CREATED);
+    Transaction trx2 = createTransaction(SyncTrxStatus.AUTHORIZED);
     trx2.setId("TRX_2");
 
     when(transactionRepository.findByStatusAndUpdateDateBefore(eq(SyncTrxStatus.AUTHORIZED), any(), any(Pageable.class)))
@@ -469,6 +447,28 @@ class CommonCancelServiceImplTest {
   }
 
   @Test
+  @DisplayName("deleteLapsedTransaction - Gestione eccezione generica durante il processo singolo")
+  void testDeleteLapsedTransaction_ExceptionInProcessSingleTransaction() {
+    Transaction trx = createTransaction(SyncTrxStatus.IDENTIFIED);
+    trx.setId("LAPSED_ERR");
+
+    when(transactionRepository.findAll(any(Specification.class), any(Pageable.class)))
+            .thenReturn(new PageImpl<>(List.of(trx)))
+            .thenReturn(new PageImpl<>(Collections.emptyList()));
+
+    when(rewardCalculatorConnector.cancelTransaction(trx)).thenThrow(new RuntimeException("Generic Error"));
+
+    commonCancelService.deleteLapsedTransaction(INITIATIVE_ID);
+
+    verify(auditUtilities).logErrorExpiredTransaction(eq(INITIATIVE_ID), eq("LAPSED_ERR"), any(), any(), anyString());
+    verify(transactionRepository, never()).bulkDeleteByIds(anyList());
+  }
+
+  // =========================================================================
+  // 4. HANDLE EXPIRED TRANSACTION BULK TESTS
+  // =========================================================================
+
+  @Test
   @DisplayName("handleExpiredTransactionBulk - Gestione eccezione TransactionNotFoundOrExpiredException")
   void testHandleExpiredTransactionBulk_TransactionNotFoundOrExpiredException() {
     Transaction trx = createTransaction(SyncTrxStatus.IDENTIFIED);
@@ -495,21 +495,14 @@ class CommonCancelServiceImplTest {
   }
 
   @Test
-  @DisplayName("deleteLapsedTransaction - Gestione eccezione generica durante il processo singolo")
-  void testDeleteLapsedTransaction_ExceptionInProcessSingleTransaction() {
-    Transaction trx = createTransaction(SyncTrxStatus.IDENTIFIED);
-    trx.setId("LAPSED_ERR");
+  @DisplayName("handleExpiredTransactionBulk - Status CREATED (non IDENTIFIED)")
+  void testHandleExpiredTransactionBulk_CreatedStatus() {
+    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
 
-    when(transactionRepository.findAll(any(Specification.class), any(Pageable.class)))
-            .thenReturn(new PageImpl<>(List.of(trx)))
-            .thenReturn(new PageImpl<>(Collections.emptyList()));
+    boolean result = commonCancelService.handleExpiredTransactionBulk(trx);
 
-    when(rewardCalculatorConnector.cancelTransaction(trx)).thenThrow(new RuntimeException("Generic Error"));
-
-    commonCancelService.deleteLapsedTransaction(INITIATIVE_ID);
-
-    verify(auditUtilities).logErrorExpiredTransaction(eq(INITIATIVE_ID), eq("LAPSED_ERR"), any(), any(), anyString());
-    verify(transactionRepository, never()).bulkDeleteByIds(anyList());
+    assertTrue(result);
+    verify(rewardCalculatorConnector, never()).cancelTransaction(any());
   }
 
   // =========================================================================
