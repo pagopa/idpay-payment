@@ -9,9 +9,11 @@ import it.gov.pagopa.payment.dto.CancelTransactionAuditDTO;
 import it.gov.pagopa.payment.dto.barcode.TransactionBarCodeCreationRequest;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.enums.SyncTrxStatus;
+import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.InternalServerErrorException;
 import it.gov.pagopa.payment.exception.custom.MerchantOrAcquirerNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
+import it.gov.pagopa.payment.exception.custom.PointOfSaleNotAllowedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
@@ -131,7 +133,7 @@ class CommonCancelServiceImplTest {
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
 
-    assertThrows(Exception.class,
+    assertThrows(InitiativeNotfoundException.class,
             () -> commonCancelService.cancelTransaction(wrongInitiativeId, TRX_ID, MERCHANT_ID, ACQUIRER_ID, POS_ID));
 
     verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
@@ -145,7 +147,7 @@ class CommonCancelServiceImplTest {
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
 
-    assertThrows(Exception.class,
+    assertThrows(PointOfSaleNotAllowedException.class,
             () -> commonCancelService.cancelTransaction(INITIATIVE_ID, TRX_ID, MERCHANT_ID, ACQUIRER_ID, wrongPosId));
 
     verify(auditUtilities).logErrorCancelTransaction(TRX_ID, MERCHANT_ID);
