@@ -49,6 +49,7 @@ public class PaymentConstants {
 
     public static final String BUDGET_EXHAUSTED = "PAYMENT_BUDGET_EXHAUSTED";
     public static final String VOUCHER_AMOUNT_EXCEEDS_BALANCE = "PAYMENT_VOUCHER_AMOUNT_EXCEEDS_BALANCE";
+    public static final String EXTENDED_VOUCHER_NOT_ALLOWED = "PAYMENT_EXTENDED_VOUCHER_NOT_ALLOWED";
     public static final String REJECTED = "PAYMENT_GENERIC_REJECTED";
     public static final String TOO_MANY_REQUESTS = "PAYMENT_TOO_MANY_REQUESTS";
     public static final String GENERIC_ERROR = "PAYMENT_GENERIC_ERROR";
@@ -57,7 +58,6 @@ public class PaymentConstants {
     public static final String USER_NOT_ONBOARDED = "PAYMENT_USER_NOT_ONBOARDED";
     public static final String AMOUNT_NOT_VALID = "PAYMENT_AMOUNT_NOT_VALID";
     public static final String INITIATIVE_NOT_FOUND = "PAYMENT_INITIATIVE_NOT_FOUND";
-    public static final String INITIATIVE_NOT_DISCOUNT = "PAYMENT_INITIATIVE_NOT_DISCOUNT";
     public static final String INITIATIVE_INVALID_DATE = "PAYMENT_INITIATIVE_INVALID_DATE";
     public static final String PAYMENT_MERCHANT_NOT_ALLOWED = "PAYMENT_NOT_ALLOWED_MISMATCHED_MERCHANT";
     public static final String PAYMENT_POS_NOT_ALLOWED = "PAYMENT_NOT_ALLOWED_MISMATCHED_POS";
