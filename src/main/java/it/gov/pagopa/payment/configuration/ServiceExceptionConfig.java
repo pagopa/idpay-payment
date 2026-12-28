@@ -22,7 +22,10 @@ public class ServiceExceptionConfig {
     exceptionMap.put(ProductNotValidException.class, HttpStatus.BAD_REQUEST);
     exceptionMap.put(TransactionMissingParametersException.class, HttpStatus.BAD_REQUEST);
     exceptionMap.put(TransactionNotAllowedStatusException.class, HttpStatus.BAD_REQUEST);
+    exceptionMap.put(BeneficiaryBudgetInitializationInvalidException.class, HttpStatus.BAD_REQUEST);
 
+    // Conflict
+    exceptionMap.put(BeneficiaryBudgetAmountConflictException.class, HttpStatus.CONFLICT);
 
     // Forbidden
     exceptionMap.put(BudgetExhaustedException.class, HttpStatus.FORBIDDEN);
@@ -54,6 +57,9 @@ public class ServiceExceptionConfig {
     exceptionMap.put(WalletInvocationException.class, HttpStatus.INTERNAL_SERVER_ERROR);
     exceptionMap.put(ProductInvocationException.class, HttpStatus.INTERNAL_SERVER_ERROR);
     exceptionMap.put(RewardBatchInvocationException.class, HttpStatus.INTERNAL_SERVER_ERROR);
+
+    // ServiceUnavailable
+    exceptionMap.put(BeneficiaryBudgetPolicyUnavailableException.class, HttpStatus.SERVICE_UNAVAILABLE);
 
     // TooManyRequests
     exceptionMap.put(TooManyRequestsException.class, HttpStatus.TOO_MANY_REQUESTS);

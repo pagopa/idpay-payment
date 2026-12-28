@@ -14,6 +14,8 @@ public class PaymentConstants {
   public static final String MESSAGE_TOPIC = "MESSAGE_TOPIC";
   public static final String TRANSACTION_REVISION_HEADER = "X-Transaction-Revision";
   public static final String API_VERSION_HEADER = "X-API-Version";
+  public static final String POINT_OF_SALE_TRANSACTIONS_V1 = "v1";
+  public static final String POINT_OF_SALE_TRANSACTIONS_V2 = "v2";
   public static final String BARCODE_CREATION_V2 = "v2";
   public static final String BARCODE_RETRIEVE_V1 = "v1";
   public static final String BARCODE_RETRIEVE_V2 = "v2";
@@ -74,6 +76,10 @@ public class PaymentConstants {
     public static final String REWARD_BATCH_ELIGIBILITY_NOT_ALLOWED = "PAYMENT_REWARD_BATCH_ELIGIBILITY_NOT_ALLOWED";
     public static final String TRANSACTION_CONFLICT = "PAYMENT_TRANSACTION_CONFLICT";
     public static final String INVOICE_NOT_FOUND = "PAYMENT_INVOICE_NOT_FOUND";
+    public static final String PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT =
+            "PAYMENT_BENEFICIARY_BUDGET_INITIAL_AMOUNT_CONFLICT";
+    public static final String PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE =
+            "PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE";
   }
 
   public static final class ExceptionMessage {

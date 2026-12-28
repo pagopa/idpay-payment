@@ -1,6 +1,7 @@
 package it.gov.pagopa.payment.controller;
 
 import it.gov.pagopa.common.performancelogger.PerformanceLog;
+import it.gov.pagopa.payment.constants.PaymentConstants;
 import it.gov.pagopa.payment.dto.DownloadInvoiceResponseDTO;
 import it.gov.pagopa.payment.dto.PointOfSaleTransactionDTO;
 import it.gov.pagopa.payment.dto.PointOfSaleTransactionsListDTO;
@@ -8,6 +9,7 @@ import it.gov.pagopa.payment.dto.TrxFiltersDTO;
 import it.gov.pagopa.payment.dto.mapper.PointOfSaleTransactionMapper;
 import it.gov.pagopa.payment.entity.Transaction;
 import it.gov.pagopa.payment.exception.custom.PointOfSaleNotAllowedException;
+import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.service.PointOfSaleTransactionService;
 import it.gov.pagopa.payment.utils.Utilities;
 import lombok.extern.slf4j.Slf4j;
@@ -39,9 +41,10 @@ public class PointOfSaleTransactionControllerImpl implements PointOfSaleTransact
 
     @Override
     @PerformanceLog("GET_POS_TRANSACTIONS")
-    public PointOfSaleTransactionsListDTO getPointOfSaleTransactions(
+    public PointOfSaleTransactionsListDTO getPointOfSaleTransactionsV1(
             String merchantId,
             String tokenPointOfSaleId,
+            String apiVersion,
             String initiativeId,
             String pointOfSaleId,
             String fiscalCode,
@@ -50,14 +53,8 @@ public class PointOfSaleTransactionControllerImpl implements PointOfSaleTransact
             String trxCode,
             Pageable pageable) {
 
-        String sanitizedStatus = sanitize(status);
-        List<String> processedStatuses;
-
-        if (StringUtils.hasText(sanitizedStatus) &&
-                TrxFiltersDTO.REWARDED_ALLOWED_STATUSES.contains(sanitizedStatus.toUpperCase())) {
-            processedStatuses = List.of(sanitizedStatus.toUpperCase());
-        } else {
-            processedStatuses = TrxFiltersDTO.REWARDED_ALLOWED_STATUSES;
+        if (apiVersion != null) {
+            validateTransactionsVersion(apiVersion, PaymentConstants.POINT_OF_SALE_TRANSACTIONS_V1);
         }
 
         TrxFiltersDTO filters = buildSanitizedFilters(
@@ -66,11 +63,58 @@ public class PointOfSaleTransactionControllerImpl implements PointOfSaleTransact
                 pointOfSaleId,
                 productGtin,
                 fiscalCode,
-                processedStatuses,
+                resolveStatuses(status, TrxFiltersDTO.REWARDED_ALLOWED_STATUSES),
                 trxCode
         );
 
         return executeGetTransactions(filters, tokenPointOfSaleId, pageable);
+    }
+
+    @Override
+    @PerformanceLog("GET_POS_TRANSACTIONS_V2")
+    public PointOfSaleTransactionsListDTO getPointOfSaleTransactionsV2(
+            String merchantId,
+            String tokenPointOfSaleId,
+            String apiVersion,
+            String initiativeId,
+            String pointOfSaleId,
+            String fiscalCode,
+            String status,
+            String productGtin,
+            String trxCode,
+            Pageable pageable) {
+
+        validateTransactionsVersion(apiVersion, PaymentConstants.POINT_OF_SALE_TRANSACTIONS_V2);
+
+        TrxFiltersDTO filters = buildSanitizedFilters(
+                merchantId,
+                initiativeId,
+                pointOfSaleId,
+                productGtin,
+                fiscalCode,
+                resolveStatuses(status, TrxFiltersDTO.POINT_OF_SALE_ALLOWED_STATUSES),
+                trxCode
+        );
+
+        return executeGetTransactions(filters, tokenPointOfSaleId, pageable);
+    }
+
+    private static void validateTransactionsVersion(String apiVersion, String supportedVersion) {
+        if (!supportedVersion.equals(apiVersion)) {
+            throw new TransactionInvalidException(
+                    PaymentConstants.ExceptionCode.PAYMENT_INVALID_REQUEST,
+                    "Unsupported X-API-Version for point-of-sale transactions");
+        }
+    }
+
+    private List<String> resolveStatuses(String status, List<String> allowedStatuses) {
+        String sanitizedStatus = sanitize(status);
+
+        if (StringUtils.hasText(sanitizedStatus) &&
+                allowedStatuses.contains(sanitizedStatus.toUpperCase())) {
+            return List.of(sanitizedStatus.toUpperCase());
+        }
+        return allowedStatuses;
     }
 
     @Override
