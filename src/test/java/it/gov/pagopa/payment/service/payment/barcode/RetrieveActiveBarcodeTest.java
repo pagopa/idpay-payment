@@ -10,11 +10,8 @@ import it.gov.pagopa.payment.enums.SyncTrxStatus;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
-import it.gov.pagopa.payment.model.InitiativeConfig;
-import it.gov.pagopa.payment.model.InitiativeTrxConditions;
-import it.gov.pagopa.payment.model.RewardRule;
-import it.gov.pagopa.payment.model.TrxCountDTO;
-import it.gov.pagopa.payment.repository.RewardRuleRepository;
+import it.gov.pagopa.payment.model.InitiativeRuleDocument;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import org.junit.jupiter.api.Assertions;
@@ -57,7 +54,7 @@ class RetrieveActiveBarcodeTest {
     @Mock
     private TransactionRepository transactionRepository;
     @Mock
-    private RewardRuleRepository rewardRuleRepository;
+    private InitiativeRuleRepository initiativeRuleRepository;
     @Mock
     private PlatformTransactionManager transactionManager;
     private final TransactionMapper transactionMapper = new TransactionMapper(5, 10, "url", "url");
@@ -66,18 +63,19 @@ class RetrieveActiveBarcodeTest {
 
     @BeforeEach
     void setUp() {
-        retrieveActiveBarcode = new RetrieveActiveBarcodeImpl(transactionRepository,transactionMapper, rewardRuleRepository, transactionManager);
+        retrieveActiveBarcode = new RetrieveActiveBarcodeImpl(transactionRepository,transactionMapper, initiativeRuleRepository, transactionManager);
     }
 
-    private void mockInitiativeConfig(boolean toIncluded, String initiativeId) {
-        InitiativeTrxConditions trxRule = InitiativeTrxConditions.builder()
-                .trxCount(TrxCountDTO.builder().from(1L).fromIncluded(true).to(2L).toIncluded(toIncluded).build())
+    private void mockInitiativeRule(boolean toIncluded, String initiativeId) {
+        // The projection normalizes the trxCount upper bound at write time (an inclusive upper
+        // bound is kept, an exclusive one is decremented; here to = 2), so the document carries
+        // the value the reader used to compute from trxRule.
+        InitiativeRuleDocument initiative = InitiativeRuleDocument.builder()
+                .id(initiativeId)
+                .maxAuthorizations(toIncluded ? 2L : 1L)
                 .build();
-        InitiativeConfig initiativeConfig = InitiativeConfig.builder().initiativeId(initiativeId)
-                .trxRule(trxRule).build();
-        RewardRule rewardRule = RewardRule.builder().initiativeConfig(initiativeConfig).build();
 
-        when(rewardRuleRepository.findById(initiativeId)).thenReturn(Optional.of(rewardRule));
+        when(initiativeRuleRepository.findById(initiativeId)).thenReturn(Optional.of(initiative));
     }
 
     /**
@@ -122,7 +120,7 @@ class RetrieveActiveBarcodeTest {
 
     @Test
     void findOldestNotAuthorized_UsesSavedExpiryForStandardVoucher() {
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         OffsetDateTime trxDate = OffsetDateTime.now(CommonConstants.ZONEID).minusMinutes(30);
         Transaction transaction = Transaction.builder()
                 .id("VOUCHER_ID")
@@ -144,7 +142,7 @@ class RetrieveActiveBarcodeTest {
 
     @Test
     void findNotAuthorized_ExpiredStandardVoucher_NotFound() {
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         OffsetDateTime trxDate = OffsetDateTime.now(CommonConstants.ZONEID).minusMinutes(30);
         Transaction transaction = Transaction.builder()
                 .id("VOUCHER_ID")
@@ -166,7 +164,7 @@ class RetrieveActiveBarcodeTest {
 
     @Test
     void findNotAuthorized_LatestMode_ReturnsMostRecentActiveCreated() {
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         OffsetDateTime now = OffsetDateTime.now(CommonConstants.ZONEID).truncatedTo(ChronoUnit.SECONDS);
         Transaction middle = buildCreatedVoucher("MIDDLE", now.minusMinutes(5), now.plusMinutes(10));
         Transaction newest = buildCreatedVoucher("NEWEST", now.minusMinutes(1), now.plusMinutes(14));
@@ -199,7 +197,7 @@ class RetrieveActiveBarcodeTest {
     void findOldestNotAuthorized_NotFoundInDB() {
         // Given
         givenUserBarcodeTransactions();
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
 
         //When
         TransactionNotFoundOrExpiredException errorResult = Assertions.assertThrows(TransactionNotFoundOrExpiredException.class, () -> retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID));
@@ -213,7 +211,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_FindWithAuthorizationTransaction(){
         // Given
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         Transaction transaction = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         Transaction transactionAuth = TransactionFaker.mockInstance(1, SyncTrxStatus.AUTHORIZED);
         givenUserBarcodeTransactions(transaction, transactionAuth);
@@ -229,7 +227,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_FindWithFewTransaction(){
         // Given
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         OffsetDateTime now = OffsetDateTime.now(ZoneId.of("Europe/Rome"));
         Transaction trx1 = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         trx1.setTrxDate(now.minusMinutes(5L));
@@ -252,7 +250,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_FindWithCancelledTransaction(){
         // Given
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         OffsetDateTime startDate = OffsetDateTime.now(ZoneId.of("Europe/Rome")).truncatedTo(ChronoUnit.MILLIS);
         OffsetDateTime trxEndDate = startDate.plusDays(10).truncatedTo(ChronoUnit.DAYS).plusDays(1).minusNanos(1).truncatedTo(ChronoUnit.MILLIS);
 
@@ -281,7 +279,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_FindWithAuthTrxUnderLimit(){
         // Given
-        mockInitiativeConfig(true, INITIATIVE_ID);
+        mockInitiativeRule(true, INITIATIVE_ID);
 
         Transaction trxAuth = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZED);
         Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
@@ -302,9 +300,8 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_FindWithoutAuthTrxLimits(){
         // Given
-        InitiativeConfig initiativeConfig = InitiativeConfig.builder().initiativeId(INITIATIVE_ID).build();
-        RewardRule rewardRule = RewardRule.builder().initiativeConfig(initiativeConfig).build();
-        when(rewardRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(rewardRule));
+        InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
 
 
         Transaction trxAuth1 = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZED);
@@ -329,9 +326,8 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_WithoutAuthTrxLimits_DoesNotLoadUserHistory(){
         // Given
-        InitiativeConfig initiativeConfig = InitiativeConfig.builder().initiativeId(INITIATIVE_ID).build();
-        RewardRule rewardRule = RewardRule.builder().initiativeConfig(initiativeConfig).build();
-        when(rewardRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(rewardRule));
+        InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
         givenUserBarcodeTransactions(TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED));
 
         //When
@@ -346,7 +342,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_notFoundTransaction(){
         // Given
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         Transaction trxCancelled = TransactionFaker.mockInstance(1, SyncTrxStatus.CANCELLED);
         Transaction trxRejected = TransactionFaker.mockInstance(2, SyncTrxStatus.REJECTED);
         givenUserBarcodeTransactions(trxCancelled, trxRejected);
@@ -362,7 +358,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_initiativeNotFound(){
         // Given
-        when(rewardRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
 
         //When
         InitiativeNotfoundException errorResult = Assertions.assertThrows(InitiativeNotfoundException.class, () -> retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID));
@@ -375,37 +371,10 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_FindWithoutAuthTrxUnderLimitLimits(){
         // Given
-        TrxCountDTO trxCountRule = TrxCountDTO.builder().from(1L).fromIncluded(true).build();
-        InitiativeTrxConditions conditionRule = InitiativeTrxConditions.builder().trxCount(trxCountRule).build();
-        InitiativeConfig initiativeConfig = InitiativeConfig.builder().initiativeId(INITIATIVE_ID).trxRule(conditionRule).build();
-        RewardRule rewardRule = RewardRule.builder().initiativeConfig(initiativeConfig).build();
-        when(rewardRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(rewardRule));
-
-
-        Transaction trxAuth1 = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZED);
-        Transaction trxAuth2 = TransactionFaker.mockInstance(3, SyncTrxStatus.AUTHORIZED);
-        Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
-
-
-        givenUserBarcodeTransactions(trxAuth1, trxAuth2, trxCreated);
-
-        TransactionBarCodeResponse trxExpected = transactionMapper.activeBarCodeToTransactionResponse(trxCreated);
-
-        //When
-        TransactionBarCodeResponse result = retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID);
-
-        //Then
-        Assertions.assertNotNull(result);
-        Assertions.assertEquals(trxExpected, result);
-    }
-
-    @Test
-    void findOldestNoAuthorized_FindWithoutAuthTrxCountLimits(){
-        // Given
-        InitiativeTrxConditions conditionRule = InitiativeTrxConditions.builder().build();
-        InitiativeConfig initiativeConfig = InitiativeConfig.builder().initiativeId(INITIATIVE_ID).trxRule(conditionRule).build();
-        RewardRule rewardRule = RewardRule.builder().initiativeConfig(initiativeConfig).build();
-        when(rewardRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(rewardRule));
+        // No maxAuthorizations on the document = no upper bound (the old reader left maxTrx null
+        // when trxCount defined no upper bound).
+        InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
 
 
         Transaction trxAuth1 = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZED);
@@ -428,7 +397,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_RevokedTrxCountsAsUsed(){
         // Given: max 1 trx, the only used voucher was REVOKED (consumed like REWARDED)
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         Transaction trxRevoked = TransactionFaker.mockInstance(2, SyncTrxStatus.REVOKED);
         Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         givenUserBarcodeTransactions(trxRevoked, trxCreated);
@@ -444,7 +413,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findNotAuthorized_RevokedTrxCountsAsUsed(){
         // Given
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         Transaction trxRevoked = TransactionFaker.mockInstance(2, SyncTrxStatus.REVOKED);
         Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         givenUserBarcodeTransactions(trxRevoked, trxCreated);
@@ -460,7 +429,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_AuthorizationRequestedTrxIsNotCounted(){
         // Given: transitional state must not block the legacy retrieve
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         Transaction trxAuthRequested = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZATION_REQUESTED);
         Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         givenUserBarcodeTransactions(trxAuthRequested, trxCreated);
@@ -476,7 +445,7 @@ class RetrieveActiveBarcodeTest {
 
     @Test
     void retrieveMethods_ResolveLimitBeforeOpeningReadSnapshot() {
-        mockInitiativeConfig(false, INITIATIVE_ID);
+        mockInitiativeRule(false, INITIATIVE_ID);
         Transaction trxCreated = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         givenUserBarcodeTransactions(trxCreated);
 
@@ -485,8 +454,8 @@ class RetrieveActiveBarcodeTest {
 
         // MongoDB is read (cold cache) before the PostgreSQL transaction is opened,
         // then count and selection run inside the same read-only REPEATABLE_READ transaction
-        InOrder inOrder = inOrder(rewardRuleRepository, transactionManager, transactionRepository);
-        inOrder.verify(rewardRuleRepository).findById(INITIATIVE_ID);
+        InOrder inOrder = inOrder(initiativeRuleRepository, transactionManager, transactionRepository);
+        inOrder.verify(initiativeRuleRepository).findById(INITIATIVE_ID);
         inOrder.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
         inOrder.verify(transactionRepository).countByUserIdAndInitiativeIdAndChannelAndStatusIn(
                 eq(USER_ID), eq(INITIATIVE_ID), eq(TRX_CHANNEL_BARCODE), anyCollection());
