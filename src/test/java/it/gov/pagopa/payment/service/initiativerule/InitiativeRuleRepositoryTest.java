@@ -2,11 +2,15 @@ package it.gov.pagopa.payment.service.initiativerule;
 
 import it.gov.pagopa.common.mongo.MongoTest;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
+import com.mongodb.client.result.UpdateResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoOperations;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -18,17 +22,23 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @MongoTest
-@Import(InitiativeRuleStore.class)
-class InitiativeRuleStoreTest {
+@Import(InitiativeRuleRepository.class)
+class InitiativeRuleRepositoryTest {
 
     private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
     private static final OffsetDateTime FIRST = OffsetDateTime.parse("2026-05-01T09:00:00Z");
     private static final OffsetDateTime SECOND = OffsetDateTime.parse("2026-06-01T09:00:00Z");
 
     @Autowired
-    private InitiativeRuleStore store;
+    private InitiativeRuleRepository store;
     @Autowired
     private MongoOperations mongo;
 
@@ -42,10 +52,11 @@ class InitiativeRuleStoreTest {
     void insertsWhenAbsentAndReadsBackById() {
         InitiativeRuleDocument document = policy(FIRST).extendedVoucherEnabled(false).build();
 
-        assertEquals(InitiativeRuleStore.WriteOutcome.APPLIED, store.upsertOrderSafe(document));
+        assertEquals(InitiativeRuleRepository.WriteOutcome.APPLIED, store.upsertOrderSafe(document));
 
         InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertEquals(INITIATIVE_ID, stored.getId());
+        assertEquals("FIXTURE_INITIATIVE", stored.getInitiativeName());
         assertEquals(new BigDecimal("30.1250"), stored.getRewardPercentage());
         assertEquals("NF", stored.getBeneficiaryType());
         assertEquals(LocalDate.of(2026, 5, 1), stored.getStartDate());
@@ -68,10 +79,10 @@ class InitiativeRuleStoreTest {
     void appliesAnIncomingDocumentWhenTheStoredOneIsOlder() {
         store.upsertOrderSafe(policy(FIRST).rewardPercentage(new BigDecimal("30")).build());
 
-        InitiativeRuleStore.WriteOutcome outcome =
+        InitiativeRuleRepository.WriteOutcome outcome =
                 store.upsertOrderSafe(policy(SECOND).rewardPercentage(new BigDecimal("70")).build());
 
-        assertEquals(InitiativeRuleStore.WriteOutcome.APPLIED, outcome);
+        assertEquals(InitiativeRuleRepository.WriteOutcome.APPLIED, outcome);
         InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertEquals(new BigDecimal("70"), stored.getRewardPercentage());
         assertEquals(SECOND.toInstant(), stored.getSourceUpdateDate().toInstant());
@@ -83,9 +94,9 @@ class InitiativeRuleStoreTest {
         InitiativeRuleDocument document = policy(FIRST).build();
         store.upsertOrderSafe(document);
 
-        InitiativeRuleStore.WriteOutcome outcome = store.upsertOrderSafe(policy(FIRST).build());
+        InitiativeRuleRepository.WriteOutcome outcome = store.upsertOrderSafe(policy(FIRST).build());
 
-        assertEquals(InitiativeRuleStore.WriteOutcome.IGNORED, outcome);
+        assertEquals(InitiativeRuleRepository.WriteOutcome.IGNORED, outcome);
         assertEquals(1, store.findAll().size());
         assertEquals(FIRST.toInstant(), store.findById(INITIATIVE_ID).orElseThrow().getSourceUpdateDate().toInstant());
     }
@@ -94,10 +105,10 @@ class InitiativeRuleStoreTest {
     void ignoresAnOutOfOrderOlderEventWhenTheStoredDocumentIsNewer() {
         store.upsertOrderSafe(policy(SECOND).rewardPercentage(new BigDecimal("70")).build());
 
-        InitiativeRuleStore.WriteOutcome outcome =
+        InitiativeRuleRepository.WriteOutcome outcome =
                 store.upsertOrderSafe(policy(FIRST).rewardPercentage(new BigDecimal("30")).build());
 
-        assertEquals(InitiativeRuleStore.WriteOutcome.IGNORED, outcome);
+        assertEquals(InitiativeRuleRepository.WriteOutcome.IGNORED, outcome);
         InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertEquals(new BigDecimal("70"), stored.getRewardPercentage());
         assertEquals(SECOND.toInstant(), stored.getSourceUpdateDate().toInstant());
@@ -108,12 +119,14 @@ class InitiativeRuleStoreTest {
         store.upsertOrderSafe(policy(FIRST).productCaps(Map.of("type-a", 1000L)).maxAuthorizations(2L)
                 .extendedVoucherEnabled(false).build());
 
-        store.upsertOrderSafe(policy(SECOND).productCaps(null).maxAuthorizations(null).build());
+        store.upsertOrderSafe(policy(SECOND).productCaps(null).maxAuthorizations(null)
+                .initiativeName(null).build());
 
         InitiativeRuleDocument stored = store.findById(INITIATIVE_ID).orElseThrow();
         assertNull(stored.getProductCaps());
         assertNull(stored.getMaxAuthorizations());
         assertNull(stored.getExtendedVoucherEnabled());
+        assertNull(stored.getInitiativeName());
     }
 
     @Test
@@ -136,9 +149,41 @@ class InitiativeRuleStoreTest {
         assertThrows(IllegalArgumentException.class, () -> store.upsertOrderSafe(withoutSourceUpdateDate));
     }
 
+    @Test
+    void reappliesTheIncomingDocumentWhenAnOlderWriterWonTheInsertRace() {
+        // Consumer and backfill can both miss the conditional update on an absent document: if the
+        // older writer inserts first, the newer one loses the insert - but the stored document is
+        // now older than the incoming one, so the guarded update must be re-run, not given up on.
+        MongoOperations mongo = mock(MongoOperations.class);
+        InitiativeRuleRepository racedStore = new InitiativeRuleRepository(mongo);
+        InitiativeRuleDocument incoming = policy(SECOND).build();
+        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class)))
+                .thenReturn(UpdateResult.acknowledged(0, null, null), UpdateResult.acknowledged(1, 1L, null));
+        when(mongo.insert(any(InitiativeRuleDocument.class))).thenThrow(new DuplicateKeyException("duplicate key"));
+
+        assertEquals(InitiativeRuleRepository.WriteOutcome.APPLIED, racedStore.upsertOrderSafe(incoming));
+
+        verify(mongo, times(2)).updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class));
+    }
+
+    @Test
+    void ignoresTheIncomingDocumentWhenTheStoredOneIsStillNewerAfterTheInsertRace() {
+        MongoOperations mongo = mock(MongoOperations.class);
+        InitiativeRuleRepository racedStore = new InitiativeRuleRepository(mongo);
+        InitiativeRuleDocument incoming = policy(FIRST).build();
+        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class)))
+                .thenReturn(UpdateResult.acknowledged(0, null, null), UpdateResult.acknowledged(0, null, null));
+        when(mongo.insert(any(InitiativeRuleDocument.class))).thenThrow(new DuplicateKeyException("duplicate key"));
+
+        assertEquals(InitiativeRuleRepository.WriteOutcome.IGNORED, racedStore.upsertOrderSafe(incoming));
+
+        verify(mongo, times(2)).updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class));
+    }
+
     private static InitiativeRuleDocument.InitiativeRuleDocumentBuilder policy(OffsetDateTime sourceUpdateDate) {
         return InitiativeRuleDocument.builder()
                 .id(INITIATIVE_ID)
+                .initiativeName("FIXTURE_INITIATIVE")
                 .policyVersion(InitiativeRuleDocument.POLICY_VERSION)
                 .rewardPercentage(new BigDecimal("30.1250"))
                 .beneficiaryType("NF")

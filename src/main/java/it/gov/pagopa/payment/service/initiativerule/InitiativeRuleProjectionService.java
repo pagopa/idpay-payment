@@ -46,7 +46,7 @@ public class InitiativeRuleProjectionService {
         MALFORMED
     }
 
-    private final InitiativeRuleStore store;
+    private final InitiativeRuleRepository store;
     private final RuleUpdate2InitiativeRuleMapper mapper;
     private final PaymentErrorNotifierService errorNotifierService;
     private final KafkaConfiguration kafkaConfiguration;
@@ -105,7 +105,7 @@ public class InitiativeRuleProjectionService {
                     initiativeId, removed);
             return ProjectionOutcome.REJECTED;
         }
-        InitiativeRuleStore.WriteOutcome outcome = store.upsertOrderSafe(document);
+        InitiativeRuleRepository.WriteOutcome outcome = store.upsertOrderSafe(document);
         log.info("[INITIATIVE_RULE_PROJECTION] Projected policy for initiative {}, sourceUpdateDate={}, outcome={}",
                 initiativeId, document.getSourceUpdateDate(), outcome);
         return ProjectionOutcome.PROJECTED;

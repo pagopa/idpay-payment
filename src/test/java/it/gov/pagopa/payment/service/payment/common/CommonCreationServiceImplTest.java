@@ -11,7 +11,7 @@ import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import org.junit.jupiter.api.Test;
@@ -31,7 +31,7 @@ import static org.mockito.Mockito.*;
 class CommonCreationServiceImplTest {
 
     @Mock
-    private InitiativeRuleStore initiativeRuleStoreMock;
+    private InitiativeRuleRepository initiativeRuleRepositoryMock;
     @Mock
     private AuditUtilities auditUtilitiesMock;
     @Mock
@@ -68,7 +68,7 @@ class CommonCreationServiceImplTest {
 
         TransactionResponse expectedResponse = new TransactionResponse();
 
-        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
         when(merchantConnectorMock.merchantDetail(MERCHANT_ID, INITIATIVE_ID)).thenReturn(merchantDetail);
         when(transactionMapperMock.transactionCreationRequestToTransaction(
                 request, CHANNEL, MERCHANT_ID, ACQUIRER_ID, merchantDetail, ID_TRX_ISSUER
@@ -109,7 +109,7 @@ class CommonCreationServiceImplTest {
     void testCreateTransaction_InitiativeNotFound() {
         // Given
         TransactionCreationRequest request = createDummyRequest(1000L);
-        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
+        when(initiativeRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
 
         // When & Then
         InitiativeNotfoundException exception = assertThrows(
@@ -127,7 +127,7 @@ class CommonCreationServiceImplTest {
         // no document means INITIATIVE_NOT_FOUND. It used to be INITIATIVE_NOT_DISCOUNT, read
         // from the shared reward_rule document — Payment no longer knows non-DISCOUNT initiatives.
         TransactionCreationRequest request = createDummyRequest(1000L);
-        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
+        when(initiativeRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
 
         // When & Then
         InitiativeNotfoundException exception = assertThrows(
@@ -148,7 +148,7 @@ class CommonCreationServiceImplTest {
                 LocalDate.now().minusDays(1)
         );
 
-        when(initiativeRuleStoreMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepositoryMock.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
 
         // When & Then
         InitiativeInvalidException exception = assertThrows(

@@ -31,7 +31,7 @@ class InitiativeRuleBackfillServiceTest {
     @Mock
     private RewardRuleDocumentReader rewardRuleReader;
     @Mock
-    private InitiativeRuleStore store;
+    private InitiativeRuleRepository store;
 
     private InitiativeRuleBackfillService service;
 
@@ -47,7 +47,7 @@ class InitiativeRuleBackfillServiceTest {
         Document refund = rule("refund-id");
         refund.get("initiativeConfig", Document.class).put("initiativeRewardType", "REFUND");
         when(rewardRuleReader.findAll()).thenReturn(List.of(discount, refund));
-        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleRepository.WriteOutcome.APPLIED);
 
         InitiativeRuleBackfillService.Summary summary = service.backfill();
 
@@ -67,7 +67,7 @@ class InitiativeRuleBackfillServiceTest {
         // The store's ordering guard skipped the document (the live consumer is ahead); the run
         // only counts what it actually applied — the remainder is derivable from scanned.
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("decoder-id")));
-        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.IGNORED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleRepository.WriteOutcome.IGNORED);
 
         InitiativeRuleBackfillService.Summary summary = service.backfill();
 
@@ -81,7 +81,7 @@ class InitiativeRuleBackfillServiceTest {
         Document rejected = rule("threshold-initiative");
         rejected.get("initiativeConfig", Document.class).put("dailyThreshold", true);
         when(rewardRuleReader.findAll()).thenReturn(List.of(rule("decoder-id"), rejected));
-        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleRepository.WriteOutcome.APPLIED);
 
         InitiativeRuleBackfillService.Summary summary = service.backfill();
 

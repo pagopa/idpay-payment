@@ -15,7 +15,7 @@ import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.PdfGenerationException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.BarCodePaymentService;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
@@ -57,7 +57,7 @@ class PdfServiceTest {
     private TransactionRepository transactionRepository;
 
     @Mock
-    private InitiativeRuleStore initiativeRuleStore;
+    private InitiativeRuleRepository initiativeRuleRepository;
 
     private final Configuration freemarkerConfiguration = new Configuration(Configuration.VERSION_2_3_32);
 
@@ -66,7 +66,7 @@ class PdfServiceTest {
         return new PdfServiceImpl(
                 barCodePaymentService,
                 transactionRepository,
-                initiativeRuleStore,
+                initiativeRuleRepository,
                 decryptRestConnector,
                 resourceLoader,
                 freemarkerConfiguration,
@@ -100,7 +100,7 @@ class PdfServiceTest {
                 .pdfVoucherTemplate(templateName)
                 .pdfLogoURL(logoUrl)
                 .build();
-        when(initiativeRuleStore.findById(initiativeId)).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById(initiativeId)).thenReturn(Optional.of(initiative));
     }
 
     @Test
@@ -261,7 +261,7 @@ class PdfServiceTest {
                 .voucherAmountCents(7000L)
                 .build();
         when(barCodePaymentService.retriveActiveVoucher(initiativeId, trxCode, userId)).thenReturn(trx);
-        when(initiativeRuleStore.findById(initiativeId)).thenReturn(Optional.empty());
+        when(initiativeRuleRepository.findById(initiativeId)).thenReturn(Optional.empty());
 
         PdfServiceImpl svc = newService();
 

@@ -12,7 +12,7 @@ import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.OperationNotAllowedException;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.service.payment.common.CommonAuthServiceImpl;
 import it.gov.pagopa.payment.test.fakers.TransactionBarCodeResponseFaker;
@@ -47,7 +47,7 @@ import static org.mockito.Mockito.when;
 class BarCodeCreationServiceImplTest {
     public static final LocalDate TODAY = LocalDate.now(ZoneId.of("Europe/Rome"));
     @Mock
-    private InitiativeRuleStore initiativeRuleStore;
+    private InitiativeRuleRepository initiativeRuleRepository;
     @Mock
     private AuditUtilities auditUtilitiesMock;
     @Mock
@@ -69,7 +69,7 @@ class BarCodeCreationServiceImplTest {
     @BeforeEach
     void setUp() {
         barCodeCreationService = new BarCodeCreationServiceImpl(
-                initiativeRuleStore, auditUtilitiesMock, transactionMapper, transactionServiceMock, commonAuthServiceMock,
+                initiativeRuleRepository, auditUtilitiesMock, transactionMapper, transactionServiceMock, commonAuthServiceMock,
                 barcodeBudgetService,
                 authorizationExpirationMinutes, extendedAuthorizationExpirationMinutes);
     }
@@ -113,7 +113,7 @@ class BarCodeCreationServiceImplTest {
         Transaction trx = TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED);
         trx.setExtendedAuthorization(true);
 
-        when(initiativeRuleStore.findById("INITIATIVEID")).thenReturn(Optional.of(buildInitiative("INITIATIVEID")));
+        when(initiativeRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(buildInitiative("INITIATIVEID")));
         when(transactionMapper.transactionBarCodeCreationRequestToTransaction(
                 any(TransactionBarCodeCreationRequest.class),
                 eq(RewardConstants.TRX_CHANNEL_BARCODE),
@@ -146,7 +146,7 @@ class BarCodeCreationServiceImplTest {
 
         InitiativeRuleDocument initiative = buildInitiative("INITIATIVEID");
         initiative.setBeneficiaryType("XX");
-        when(initiativeRuleStore.findById("INITIATIVEID")).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(initiative));
 
         BeneficiaryBudgetPolicyUnavailableException result = Assertions.assertThrows(
                 BeneficiaryBudgetPolicyUnavailableException.class,
@@ -167,7 +167,7 @@ class BarCodeCreationServiceImplTest {
                 .build();
         InitiativeRuleDocument initiative = buildInitiative("INITIATIVEID");
         initiative.setExtendedVoucherEnabled(false);
-        when(initiativeRuleStore.findById("INITIATIVEID")).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(initiative));
 
         OperationNotAllowedException result = Assertions.assertThrows(OperationNotAllowedException.class,
                 () -> barCodeCreationService.createExtendedTransaction(
@@ -215,7 +215,7 @@ class BarCodeCreationServiceImplTest {
                 eq(trxEndDate));
         Assertions.assertEquals("INITIATIVEID", request.getValue().getInitiativeId());
         Assertions.assertEquals(700L, request.getValue().getVoucherAmountCents());
-        verifyNoInteractions(initiativeRuleStore);
+        verifyNoInteractions(initiativeRuleRepository);
     }
 
     @Test
@@ -224,7 +224,7 @@ class BarCodeCreationServiceImplTest {
                 .initiativeId("INITIATIVEID")
                 .build();
 
-        when(initiativeRuleStore.findById("INITIATIVEID")).thenReturn(Optional.empty());
+        when(initiativeRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.empty());
 
         InitiativeNotfoundException result =
                 Assertions.assertThrows(
@@ -246,7 +246,7 @@ class BarCodeCreationServiceImplTest {
                 .build();
 
         InitiativeRuleDocument initiative = buildInitiativeWithInvalidDate(trxCreationReq, invalidDate);
-        when(initiativeRuleStore.findById(trxCreationReq.getInitiativeId()))
+        when(initiativeRuleRepository.findById(trxCreationReq.getInitiativeId()))
                 .thenReturn(Optional.of(initiative));
 
         InitiativeInvalidException result =
@@ -269,7 +269,7 @@ class BarCodeCreationServiceImplTest {
                 .voucherAmountCents(voucherAmountCents)
                 .build();
 
-        when(initiativeRuleStore.findById("INITIATIVEID")).thenReturn(Optional.of(buildInitiative("INITIATIVEID")));
+        when(initiativeRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(buildInitiative("INITIATIVEID")));
 
         BudgetExhaustedException result =
                 Assertions.assertThrows(
@@ -473,7 +473,7 @@ class BarCodeCreationServiceImplTest {
         initiative.setEndDate(TODAY.plusDays(60));
         initiative.setVoucherDurationDays(30);
 
-        when(initiativeRuleStore.findById("INITIATIVEID")).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById("INITIATIVEID")).thenReturn(Optional.of(initiative));
         when(transactionMapper.transactionBarCodeCreationRequestToTransaction(
                 any(TransactionBarCodeCreationRequest.class),
                 eq(RewardConstants.TRX_CHANNEL_BARCODE),

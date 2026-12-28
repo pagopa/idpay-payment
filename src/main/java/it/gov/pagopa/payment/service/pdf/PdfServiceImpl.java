@@ -31,7 +31,7 @@ import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.PdfGenerationException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.BarCodePaymentService;
 import it.gov.pagopa.payment.utils.PdfUtils;
@@ -59,7 +59,7 @@ public class PdfServiceImpl implements PdfService {
 
     private final BarCodePaymentService barCodePaymentService;
     private final TransactionRepository transactionRepository;
-    private final InitiativeRuleStore initiativeRuleStore;
+    private final InitiativeRuleRepository initiativeRuleRepository;
     private final DecryptRestConnector decryptRestConnector;
     private final ResourceLoader resourceLoader;
     private final Configuration freemarkerConfiguration;
@@ -86,7 +86,7 @@ public class PdfServiceImpl implements PdfService {
     public PdfServiceImpl(
             BarCodePaymentService barCodePaymentService,
             TransactionRepository transactionRepository,
-            InitiativeRuleStore initiativeRuleStore,
+            InitiativeRuleRepository initiativeRuleRepository,
             DecryptRestConnector decryptRestConnector,
             ResourceLoader resourceLoader,
             Configuration freemarkerConfiguration,
@@ -97,7 +97,7 @@ public class PdfServiceImpl implements PdfService {
     ) {
         this.barCodePaymentService = barCodePaymentService;
         this.transactionRepository = transactionRepository;
-        this.initiativeRuleStore = initiativeRuleStore;
+        this.initiativeRuleRepository = initiativeRuleRepository;
         this.decryptRestConnector = decryptRestConnector;
         this.resourceLoader = resourceLoader;
         if (freemarkerConfiguration != null) {
@@ -215,7 +215,7 @@ public class PdfServiceImpl implements PdfService {
     }
 
     private InitiativeData getInitiativeData(String initiativeId){
-        InitiativeRuleDocument initiative = initiativeRuleStore.findById(initiativeId).orElse(null);
+        InitiativeRuleDocument initiative = initiativeRuleRepository.findById(initiativeId).orElse(null);
 
         if(initiative == null) {
             throw new InitiativeNotfoundException("The initiative with id [%s] is not found".formatted(initiativeId));

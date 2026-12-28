@@ -11,7 +11,7 @@ import it.gov.pagopa.payment.exception.custom.InitiativeInvalidException;
 import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.utils.AuditUtilities;
 import it.gov.pagopa.payment.utils.Utilities;
@@ -27,19 +27,19 @@ public class CommonCreationServiceImpl {
 
   static final String CREATE_TRANSACTION = "CREATE_TRANSACTION";
 
-  private final InitiativeRuleStore initiativeRuleStore;
+  private final InitiativeRuleRepository initiativeRuleRepository;
   protected final AuditUtilities auditUtilities;
   private final MerchantConnector merchantConnector;
   private final TransactionService transactionService;
   private final TransactionMapper transactionMapper;
 
   public CommonCreationServiceImpl(
-          InitiativeRuleStore initiativeRuleStore,
+          InitiativeRuleRepository initiativeRuleRepository,
           AuditUtilities auditUtilities,
           MerchantConnector merchantConnector,
           TransactionService transactionService,
           TransactionMapper transactionMapper) {
-    this.initiativeRuleStore = initiativeRuleStore;
+    this.initiativeRuleRepository = initiativeRuleRepository;
     this.auditUtilities = auditUtilities;
     this.merchantConnector = merchantConnector;
     this.transactionService = transactionService;
@@ -61,7 +61,7 @@ public class CommonCreationServiceImpl {
       }
 
       InitiativeRuleDocument initiative =
-              initiativeRuleStore.findById(trxCreationRequest.getInitiativeId()).orElse(null);
+              initiativeRuleRepository.findById(trxCreationRequest.getInitiativeId()).orElse(null);
 
       requireInitiative(trxCreationRequest.getInitiativeId(), initiative, getFlow());
 

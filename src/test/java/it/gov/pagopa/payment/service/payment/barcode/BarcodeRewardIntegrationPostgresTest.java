@@ -38,7 +38,7 @@ import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository.Allocat
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepositoryImpl;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.messagescheduler.AuthorizationTimeoutSchedulerServiceImpl;
 import it.gov.pagopa.payment.service.payment.PaymentCheckService;
@@ -138,7 +138,7 @@ class BarcodeRewardIntegrationPostgresTest {
     @Autowired private EntityManager entityManager;
 
     private final BarcodeRewardPolicyRepository policies = mock(BarcodeRewardPolicyRepository.class);
-    private final InitiativeRuleStore rules = mock(InitiativeRuleStore.class);
+    private final InitiativeRuleRepository rules = mock(InitiativeRuleRepository.class);
     private final RewardCalculatorConnector calculator = mock(RewardCalculatorConnector.class);
     private final WalletConnector wallet = mock(WalletConnector.class);
     private final MerchantConnector merchant = mock(MerchantConnector.class);

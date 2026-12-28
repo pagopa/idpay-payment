@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -37,7 +38,10 @@ public class RuleUpdateEventDTO {
     private String initiativeName;
     private String organizationId;
 
-    /** Portal update date of the initiative rule; feeds {@code sourceUpdateDate} and ordering guards. */
+    /** Portal update date of the initiative rule; feeds {@code sourceUpdateDate} and ordering guards.
+     * The portal publishes a {@code LocalDateTime} (no offset); {@link PortalDateTimeDeserializer}
+     * also accepts offset-bearing values, interpreting offset-less ones in Europe/Rome. */
+    @JsonDeserialize(using = PortalDateTimeDeserializer.class)
     private OffsetDateTime updateDate;
 
     /** Initiative lifecycle status (e.g. {@code PUBLISHED}); informational for the projection. */

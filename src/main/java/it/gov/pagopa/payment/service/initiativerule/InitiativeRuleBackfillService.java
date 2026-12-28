@@ -37,7 +37,7 @@ public class InitiativeRuleBackfillService {
 
     private final RewardRuleDocumentReader rewardRuleReader;
     private final RewardRuleDocument2InitiativeRuleMapper mapper;
-    private final InitiativeRuleStore store;
+    private final InitiativeRuleRepository store;
 
     public Summary backfill() {
         log.info("[INITIATIVE_RULE_BACKFILL] Starting backfill from reward_rule to payment_initiative_rule");
@@ -54,7 +54,7 @@ public class InitiativeRuleBackfillService {
             String initiativeId = RewardRuleDocumentReader.initiativeIdOf(rule);
             try {
                 InitiativeRuleDocument document = mapper.map(rule);
-                if (store.upsertOrderSafe(document) == InitiativeRuleStore.WriteOutcome.APPLIED) {
+                if (store.upsertOrderSafe(document) == InitiativeRuleRepository.WriteOutcome.APPLIED) {
                     projected++;
                 }
             } catch (InitiativeRuleNotRepresentedException e) {

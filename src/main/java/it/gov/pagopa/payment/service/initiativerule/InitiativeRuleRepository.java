@@ -23,7 +23,7 @@ import java.util.Optional;
  */
 @Repository
 @RequiredArgsConstructor
-public class InitiativeRuleStore {
+public class InitiativeRuleRepository {
 
     /** Outcome of an order-safe upsert. */
     public enum WriteOutcome {
@@ -67,7 +67,13 @@ public class InitiativeRuleStore {
             mongoOperations.insert(incoming);
             return WriteOutcome.APPLIED;
         } catch (DuplicateKeyException _) {
-            return WriteOutcome.IGNORED;
+            // Lost the insert race: a concurrent writer inserted first. If it was older than the
+            // incoming document, the conditional update above matched nothing and the stale policy
+            // would survive — re-check the guarded update before giving up, so the newer document
+            // still wins. A second miss means the stored document is as new or newer: ignore.
+            var retry = mongoOperations.updateFirst(older, fullSetUpdate(incoming), InitiativeRuleDocument.class);
+            return retry.wasAcknowledged() && retry.getMatchedCount() > 0
+                    ? WriteOutcome.APPLIED : WriteOutcome.IGNORED;
         }
     }
 
@@ -85,6 +91,7 @@ public class InitiativeRuleStore {
     /** Full replacement of every projected field; the document is the single source for readers. */
     private static Update fullSetUpdate(InitiativeRuleDocument document) {
         return new Update()
+                .set("initiativeName", document.getInitiativeName())
                 .set("policyVersion", document.getPolicyVersion())
                 .set("rewardPercentage", document.getRewardPercentage())
                 .set("beneficiaryType", document.getBeneficiaryType())

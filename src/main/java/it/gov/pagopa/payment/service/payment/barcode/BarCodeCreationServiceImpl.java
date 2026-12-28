@@ -11,7 +11,7 @@ import it.gov.pagopa.payment.exception.custom.TransactionInvalidException;
 import it.gov.pagopa.payment.exception.custom.VoucherAmountExceedsBalanceException;
 import it.gov.pagopa.payment.model.BeneficiaryBudgetKey.BeneficiaryType;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Budget;
 import it.gov.pagopa.payment.service.payment.barcode.BarcodeRewardEvaluator.Voucher;
@@ -41,7 +41,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private static final String ZONE_EUROPE_ROME = "Europe/Rome";
     private static final String BAR_CODE_CREATE_TRANSACTION = "BAR_CODE_CREATE_TRANSACTION";
     private final TransactionMapper transactionMapper;
-    private final InitiativeRuleStore initiativeRuleStore;
+    private final InitiativeRuleRepository initiativeRuleRepository;
     private final AuditUtilities auditUtilities;
     private final TransactionService transactionService;
     private final CommonAuthServiceImpl commonAuthService;
@@ -51,7 +51,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private final int extendedAuthorizationExpirationMinutes;
 
 
-    BarCodeCreationServiceImpl(InitiativeRuleStore initiativeRuleStore,
+    BarCodeCreationServiceImpl(InitiativeRuleRepository initiativeRuleRepository,
                                AuditUtilities auditUtilities,
                                TransactionMapper transactionMapper,
                                TransactionService transactionService,
@@ -61,7 +61,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
                                @Value("${app.bar-code.expirations.extended-authorization-minutes}") int extendedAuthorizationExpirationMinutes
     ) {
         this.transactionMapper = transactionMapper;
-        this.initiativeRuleStore = initiativeRuleStore;
+        this.initiativeRuleRepository = initiativeRuleRepository;
         this.auditUtilities = auditUtilities;
         this.transactionService = transactionService;
         this.commonAuthService = commonAuthService;
@@ -236,7 +236,7 @@ public class BarCodeCreationServiceImpl implements BarCodeCreationService {
     private InitiativeRuleDocument checkInitiative(TransactionBarCodeCreationRequest trxBarCodeCreationRequest, LocalDate today) {
         InitiativeRuleDocument initiative;
         try {
-            initiative = initiativeRuleStore.findById(trxBarCodeCreationRequest.getInitiativeId()).orElse(null);
+            initiative = initiativeRuleRepository.findById(trxBarCodeCreationRequest.getInitiativeId()).orElse(null);
         } catch (ConversionException | MappingException e) {
             throw BarcodeBudgetPolicyService.policyUnavailable(e);
         }

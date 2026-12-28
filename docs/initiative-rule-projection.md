@@ -26,7 +26,7 @@ represent — so any calculator schema change failed barcode authorization with
 One document per initiative, keyed by `_id = initiativeId`. Written only by the projection
 pipeline; read by the evaluation read path (`BarcodeRewardPolicyRepository`) and by the
 voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
-`RetrieveActiveBarcodeImpl`, `PdfServiceImpl`, via `InitiativeRuleStore`).
+`RetrieveActiveBarcodeImpl`, `PdfServiceImpl`, via `InitiativeRuleRepository`).
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceIm
 `InitiativeRuleUpdateConsumer` (Spring Cloud Stream binding `ruleUpdateConsumer-in-0`, topic
 `idpay-rule-update`, group `idpay-rule-update-payment-consumer-group`, `startOffset: latest`)
 feeds `InitiativeRuleProjectionService`, which maps the raw payload with
-`RuleUpdate2InitiativeRuleMapper` and writes through `InitiativeRuleStore` (order-safe upsert:
+`RuleUpdate2InitiativeRuleMapper` and writes through `InitiativeRuleRepository` (order-safe upsert:
 an incoming document is applied only when the stored one is strictly older, so replays,
 duplicates and out-of-order deliveries never corrupt or roll back a projection).
 
@@ -92,7 +92,7 @@ the setting is absent the field is `null` and extended vouchers keep being issue
 
 The four voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
 `RetrieveActiveBarcodeImpl`, `PdfServiceImpl`) read `payment_initiative_rule` through
-`InitiativeRuleStore.findById` — Payment's typed `RewardRule`/`InitiativeConfig` model and
+`InitiativeRuleRepository.findById` — Payment's typed `RewardRule`/`InitiativeConfig` model and
 `RewardRuleRepository` are deleted, so nothing in the codebase reads `reward_rule` anymore except
 the one-shot backfill (`RewardRuleDocumentReader`, raw collection-name query).
 
@@ -111,15 +111,20 @@ an initiative projected with `extendedVoucherEnabled: false` rejects extended-vo
 
 Behavior deltas versus the `reward_rule` read path:
 
-- a REFUND (or otherwise non-representable) initiative now fails creation with
-  `INITIATIVE_NOT_FOUND` instead of `INITIATIVE_NOT_DISCOUNT` (both HTTP 404; only the body
-  code/message differ) — unavoidable, Payment no longer knows non-DISCOUNT initiatives;
+- a REFUND initiative now fails creation with `INITIATIVE_NOT_FOUND` instead of
+  `INITIATIVE_NOT_DISCOUNT` (both HTTP 404; only the body code/message differ) — unavoidable,
+  Payment no longer knows non-DISCOUNT initiatives;
+- non-representable DISCOUNT initiatives (non-`PERCENTAGE` rewards, temporal predicates,
+  degenerate `trxCount`) are never projected: they now fail creation with `INITIATIVE_NOT_FOUND`,
+  where the shared-document read used to let creation through and fail later at authorization
+  time (`503 PAYMENT_BENEFICIARY_BUDGET_POLICY_UNAVAILABLE`). Payment serves only what it can
+  project — an unusable initiative fails loudly at the first touch instead of half-working;
 - degenerate initiatives (`trxCount.to = 0`, `toIncluded = false`) are rejected at projection and
   absent from the collection → `InitiativeNotfoundException` instead of the old clamped `0`.
 
 ## Read path and deployment ordering
 
-`BarcodeRewardPolicyRepositoryImpl` (evaluation) and `InitiativeRuleStore` (voucher settings) are
+`BarcodeRewardPolicyRepositoryImpl` (evaluation) and `InitiativeRuleRepository` (voucher settings) are
 the read paths: plain typed reads of `payment_initiative_rule` (no whitelist decoding, no
 calculator DTO references). There is no read-source flag and no cutover — the system is not in
 production, and the first production release ships with this read path directly.
@@ -201,6 +206,12 @@ evaluation itself is fully Payment-local and no longer depends on the calculator
   timestamps (portal event `updateDate`) are different clocks; the ordering guard compares them
   as instants; the quiet-window rule in the deployment ordering is the mitigation.
 - `trxCount.from` does not affect `maxAuthorizations` (unchanged from the previous reward_rule-based reader).
+- Physical deletion drops the ordering information: after `enabled=false`/`REFUND`/`REJECTED`/
+  `DELETE_INITIATIVE` removed the document, a replayed older event (offset reset) or a backfill
+  over a deactivated initiative whose shared document still exists can re-insert the policy.
+  Mitigations: the topic is keyed per initiative, the consumer group commits offsets and starts
+  at `latest`, and any subsequent portal edit re-projects and self-heals. If stronger guarantees
+  are ever needed, the design option is a versioned tombstone instead of physical deletion.
 - The voucher-settings readers were migrated to `payment_initiative_rule` in the same release
   (see *Voucher-settings readers* above): the behavior deltas are listed there. When
   `reward_rule` is dismissed, only the backfill trio (`RewardRuleDocumentReader`,

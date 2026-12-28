@@ -4,7 +4,8 @@ import it.gov.pagopa.common.mongo.MongoTest;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy;
 import it.gov.pagopa.payment.model.BarcodeRewardPolicy.SnapshotId;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
+import org.bson.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code (initiativeId, updateDate)} from {@code sourceUpdateDate}.
  */
 @MongoTest
-@Import({BarcodeRewardPolicyRepositoryImpl.class, InitiativeRuleStore.class})
+@Import({BarcodeRewardPolicyRepositoryImpl.class, InitiativeRuleRepository.class})
 class BarcodeRewardPolicyRepositoryImplTest {
 
     private static final String INITIATIVE_ID = "661626073785876cb5aa7601";
@@ -81,6 +82,23 @@ class BarcodeRewardPolicyRepositoryImplTest {
     void rejectsMissingOrBlankInitiativeIdBeforeReadingMongo() {
         assertThrows(IllegalArgumentException.class, () -> policies.getPublishedPolicy(null));
         assertThrows(IllegalArgumentException.class, () -> policies.getPublishedPolicy(" "));
+    }
+
+    @Test
+    void failsClearlyWhenAStoredFieldCannotBeConverted() {
+        // The typed read converts the stored document inside the store read, before toPolicy():
+        // an unconvertible stored field surfaces as a ConversionFailedException from findById -
+        // it must be mapped to the unsupported-policy error (503 to callers), never leak raw.
+        // The raw fixture uses a non-ObjectId-shaped id so the typed read finds it (a raw
+        // ObjectId-shaped _id does not match the typed read's id conversion).
+        String badDocumentId = "unconvertible-document-id";
+        mongo.getCollection(mongo.getCollectionName(InitiativeRuleDocument.class))
+                .insertOne(new Document("_id", badDocumentId)
+                        .append("policyVersion", InitiativeRuleDocument.POLICY_VERSION)
+                        .append("startDate", "not-a-date"));
+
+        assertTrue(assertThrows(IllegalStateException.class, () -> policies.getPublishedPolicy(badDocumentId))
+                .getMessage().startsWith("Unsupported published barcode reward policy:"));
     }
 
     @ParameterizedTest

@@ -25,7 +25,7 @@ import it.gov.pagopa.payment.model.BeneficiaryBudgetKey;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.repository.BarcodeRewardPolicyRepository;
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.service.payment.TransactionService;
 import it.gov.pagopa.payment.service.payment.barcode.expired.BarCodeAuthorizationExpiredServiceImpl;
@@ -68,7 +68,7 @@ class BarcodeBudgetFlowTest {
 
     @Mock private BarcodeRewardPolicyRepository policies;
     @Mock private BeneficiaryBudgetRepository budgets;
-    @Mock private InitiativeRuleStore rules;
+    @Mock private InitiativeRuleRepository rules;
     @Mock private WalletConnector wallet;
     @Mock private TransactionService transactionService;
     @Mock private TransactionRepository transactions;

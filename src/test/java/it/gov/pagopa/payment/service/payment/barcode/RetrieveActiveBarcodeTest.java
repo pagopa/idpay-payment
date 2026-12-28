@@ -11,7 +11,7 @@ import it.gov.pagopa.payment.exception.custom.InitiativeNotfoundException;
 import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedException;
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import it.gov.pagopa.payment.test.fakers.TransactionFaker;
 import org.junit.jupiter.api.Assertions;
@@ -54,7 +54,7 @@ class RetrieveActiveBarcodeTest {
     @Mock
     private TransactionRepository transactionRepository;
     @Mock
-    private InitiativeRuleStore initiativeRuleStore;
+    private InitiativeRuleRepository initiativeRuleRepository;
     @Mock
     private PlatformTransactionManager transactionManager;
     private final TransactionMapper transactionMapper = new TransactionMapper(5, 10, "url", "url");
@@ -63,7 +63,7 @@ class RetrieveActiveBarcodeTest {
 
     @BeforeEach
     void setUp() {
-        retrieveActiveBarcode = new RetrieveActiveBarcodeImpl(transactionRepository,transactionMapper, initiativeRuleStore, transactionManager);
+        retrieveActiveBarcode = new RetrieveActiveBarcodeImpl(transactionRepository,transactionMapper, initiativeRuleRepository, transactionManager);
     }
 
     private void mockInitiativeRule(boolean toIncluded, String initiativeId) {
@@ -75,7 +75,7 @@ class RetrieveActiveBarcodeTest {
                 .maxAuthorizations(toIncluded ? 2L : 1L)
                 .build();
 
-        when(initiativeRuleStore.findById(initiativeId)).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById(initiativeId)).thenReturn(Optional.of(initiative));
     }
 
     /**
@@ -301,7 +301,7 @@ class RetrieveActiveBarcodeTest {
     void findOldestNoAuthorized_FindWithoutAuthTrxLimits(){
         // Given
         InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
-        when(initiativeRuleStore.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
 
 
         Transaction trxAuth1 = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZED);
@@ -327,7 +327,7 @@ class RetrieveActiveBarcodeTest {
     void findOldestNoAuthorized_WithoutAuthTrxLimits_DoesNotLoadUserHistory(){
         // Given
         InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
-        when(initiativeRuleStore.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
         givenUserBarcodeTransactions(TransactionFaker.mockInstance(1, SyncTrxStatus.CREATED));
 
         //When
@@ -358,7 +358,7 @@ class RetrieveActiveBarcodeTest {
     @Test
     void findOldestNoAuthorized_initiativeNotFound(){
         // Given
-        when(initiativeRuleStore.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.empty());
 
         //When
         InitiativeNotfoundException errorResult = Assertions.assertThrows(InitiativeNotfoundException.class, () -> retrieveActiveBarcode.findOldestNotAuthorized(USER_ID, INITIATIVE_ID));
@@ -374,7 +374,7 @@ class RetrieveActiveBarcodeTest {
         // No maxAuthorizations on the document = no upper bound (the old reader left maxTrx null
         // when trxCount defined no upper bound).
         InitiativeRuleDocument initiative = InitiativeRuleDocument.builder().id(INITIATIVE_ID).build();
-        when(initiativeRuleStore.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
+        when(initiativeRuleRepository.findById(INITIATIVE_ID)).thenReturn(Optional.of(initiative));
 
 
         Transaction trxAuth1 = TransactionFaker.mockInstance(2, SyncTrxStatus.AUTHORIZED);
@@ -454,8 +454,8 @@ class RetrieveActiveBarcodeTest {
 
         // MongoDB is read (cold cache) before the PostgreSQL transaction is opened,
         // then count and selection run inside the same read-only REPEATABLE_READ transaction
-        InOrder inOrder = inOrder(initiativeRuleStore, transactionManager, transactionRepository);
-        inOrder.verify(initiativeRuleStore).findById(INITIATIVE_ID);
+        InOrder inOrder = inOrder(initiativeRuleRepository, transactionManager, transactionRepository);
+        inOrder.verify(initiativeRuleRepository).findById(INITIATIVE_ID);
         inOrder.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
         inOrder.verify(transactionRepository).countByUserIdAndInitiativeIdAndChannelAndStatusIn(
                 eq(USER_ID), eq(INITIATIVE_ID), eq(TRX_CHANNEL_BARCODE), anyCollection());

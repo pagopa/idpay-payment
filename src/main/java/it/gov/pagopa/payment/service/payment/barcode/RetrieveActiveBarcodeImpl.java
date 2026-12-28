@@ -11,7 +11,7 @@ import it.gov.pagopa.payment.exception.custom.TransactionAlreadyAuthorizedExcept
 import it.gov.pagopa.payment.exception.custom.TransactionNotFoundOrExpiredException;
 import it.gov.pagopa.payment.model.InitiativeRuleDocument;
 import it.gov.pagopa.payment.repository.TransactionRepository;
-import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleStore;
+import it.gov.pagopa.payment.service.initiativerule.InitiativeRuleRepository;
 import it.gov.pagopa.payment.utils.Utilities;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -40,16 +40,16 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
     private final Map<String, Optional<Long>> initiativeMaxTrxAllowedCache = new ConcurrentHashMap<>();
     private final TransactionRepository transactionRepository;
     private final TransactionMapper transactionMapper;
-    private final InitiativeRuleStore initiativeRuleStore;
+    private final InitiativeRuleRepository initiativeRuleRepository;
     private final TransactionTemplate readSnapshotTemplate;
 
     public RetrieveActiveBarcodeImpl(TransactionRepository transactionRepository,
                                      TransactionMapper transactionMapper,
-                                     InitiativeRuleStore initiativeRuleStore,
+                                     InitiativeRuleRepository initiativeRuleRepository,
                                      PlatformTransactionManager transactionManager) {
         this.transactionRepository = transactionRepository;
         this.transactionMapper = transactionMapper;
-        this.initiativeRuleStore = initiativeRuleStore;
+        this.initiativeRuleRepository = initiativeRuleRepository;
         this.readSnapshotTemplate = new TransactionTemplate(transactionManager);
         this.readSnapshotTemplate.setReadOnly(true);
         this.readSnapshotTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -114,7 +114,7 @@ public class RetrieveActiveBarcodeImpl implements RetrieveActiveBarcode{
 
     private Long getMaxTrxNumberForInitiative(String initiativeId) {
         return initiativeMaxTrxAllowedCache.computeIfAbsent(initiativeId, id -> {
-            InitiativeRuleDocument initiative = initiativeRuleStore.findById(id)
+            InitiativeRuleDocument initiative = initiativeRuleRepository.findById(id)
                     .orElseThrow(() -> new InitiativeNotfoundException("Cannot find initiative with id [%s]".formatted(Utilities.sanitizeString(id))));
 
             // The stored maxAuthorizations is the trxCount upper bound normalized at projection

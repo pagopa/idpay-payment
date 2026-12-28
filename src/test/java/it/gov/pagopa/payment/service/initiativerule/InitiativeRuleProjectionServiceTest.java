@@ -34,7 +34,7 @@ class InitiativeRuleProjectionServiceTest {
     private static final OffsetDateTime UPDATE_DATE = OffsetDateTime.parse("2026-12-24T10:00:00+01:00");
 
     @Mock
-    private InitiativeRuleStore store;
+    private InitiativeRuleRepository store;
     @Mock
     private PaymentErrorNotifierService errorNotifierService;
     @Mock
@@ -60,7 +60,7 @@ class InitiativeRuleProjectionServiceTest {
 
     @Test
     void projectsARepresentableDiscountEvent() {
-        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleRepository.WriteOutcome.APPLIED);
 
         InitiativeRuleProjectionService.ProjectionOutcome outcome =
                 service.consume(raw(validDiscountEvent()));
@@ -77,7 +77,7 @@ class InitiativeRuleProjectionServiceTest {
 
     @Test
     void ignoresUnmodeledPortalFieldsAndProjectsVoucherSettingsMissingFromThePortalSpec() {
-        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleRepository.WriteOutcome.APPLIED);
         // The portal asyncapi spec does not document organizationVat/createdBy/additionalInfo/… nor
         // the voucher fields below; the live payload does (voucher_dinamico fixture). The projection
         // must ignore the unmodeled fields and still project the modeled voucher settings.
@@ -122,8 +122,8 @@ class InitiativeRuleProjectionServiceTest {
 
     @Test
     void replayOfTheSameEventIsIdempotentAtTheStore() {
-        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleStore.WriteOutcome.APPLIED,
-                InitiativeRuleStore.WriteOutcome.IGNORED);
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleRepository.WriteOutcome.APPLIED,
+                InitiativeRuleRepository.WriteOutcome.IGNORED);
         String payload = validDiscountEvent();
 
         service.consume(raw(payload));
@@ -259,6 +259,25 @@ class InitiativeRuleProjectionServiceTest {
 
         assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.REFUND_INITIATIVE, outcome);
         verify(store).deleteById(INITIATIVE_ID);
+        verifyNoInteractions(errorNotifierService);
+    }
+
+    @Test
+    void projectsEventsWithThePortalLocalTimestampFormat() {
+        when(store.upsertOrderSafe(any())).thenReturn(InitiativeRuleRepository.WriteOutcome.APPLIED);
+        // The portal publishes the initiative entity directly: updateDate is a LocalDateTime
+        // (no offset), e.g. "2026-12-24T10:00:00.123456" - the format the live payload carries.
+        String payload = validDiscountEvent()
+                .replace("\"updateDate\": \"2026-12-24T10:00:00+01:00\"",
+                        "\"updateDate\": \"2026-12-24T10:00:00.123456\"");
+
+        InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
+
+        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.PROJECTED, outcome);
+        var document = ArgumentCaptor.forClass(InitiativeRuleDocument.class);
+        verify(store).upsertOrderSafe(document.capture());
+        assertEquals(OffsetDateTime.parse("2026-12-24T10:00:00.123456+01:00"),
+                document.getValue().getSourceUpdateDate());
         verifyNoInteractions(errorNotifierService);
     }
 
