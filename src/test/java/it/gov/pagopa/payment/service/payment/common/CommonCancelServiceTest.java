@@ -128,7 +128,7 @@ class CommonCancelServiceImplTest {
   @Test
   @DisplayName("cancelTransaction - Initiative ID mismatch")
   void testCancelTransaction_InitiativeIdMismatch() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
+    Transaction trx = createTransaction(SyncTrxStatus.IDENTIFIED);
     String wrongInitiativeId = "WRONG_INITIATIVE";
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
@@ -142,7 +142,7 @@ class CommonCancelServiceImplTest {
   @Test
   @DisplayName("cancelTransaction - PointOfSale ID mismatch")
   void testCancelTransaction_PointOfSaleIdMismatch() {
-    Transaction trx = createTransaction(SyncTrxStatus.CREATED);
+    Transaction trx = createTransaction(SyncTrxStatus.IDENTIFIED);
     String wrongPosId = "WRONG_POS";
 
     when(transactionRepository.findById(TRX_ID)).thenReturn(Optional.of(trx));
