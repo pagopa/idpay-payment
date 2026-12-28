@@ -81,6 +81,7 @@ public class RewardRuleDocument2InitiativeRuleMapper {
                 .productCaps(mapProductCaps(config.get("productTypeBudgetCents")))
                 .voucherDurationDays(optionalInteger(config, "voucherDurationDays"))
                 .dynamicVoucherEnabled(optionalBoolean(config, "dynamicVoucherEnabled"))
+                .extendedVoucherEnabled(optionalBoolean(config, "extendedVoucherEnabled"))
                 .authorizationExpirationMinutes(optionalInteger(config, "authorizationExpirationMinutes"))
                 .pdfVoucherTemplate(optionalString(config, "pdfVoucherTemplate"))
                 .pdfLogoURL(optionalString(config, "pdfLogoURL"))

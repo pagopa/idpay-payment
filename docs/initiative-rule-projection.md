@@ -40,6 +40,7 @@ voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceIm
 | `beneficiaryBudgetCents` | long / null | assigned beneficiary budget, when published |
 | `productCaps` | map / null | product type → cap cents; absent = uncapped, empty = no product types |
 | `voucherDurationDays`, `dynamicVoucherEnabled`, `authorizationExpirationMinutes`, `pdfVoucherTemplate`, `pdfLogoURL` | mixed | voucher settings Payment uses for issuance/expiry/PDF |
+| `extendedVoucherEnabled` | boolean / null | BV-167 initiative setting: `false` rejects extended-voucher creation (`400 PAYMENT_EXTENDED_VOUCHER_NOT_ALLOWED`); null/true = allowed |
 | `organizationId` | string / null | |
 | `sourceUpdateDate` | timestamp | update date of the source event (live projection) or of the `reward_rule` document (backfill); feeds `SnapshotId(initiativeId, updateDate)` and the ordering guard |
 
@@ -82,6 +83,11 @@ contract (the `voucher_dinamico` payload in `idpay-functional-testing/be/setting
 shared `JsonConfig` mapper. Note that the calculator's typed mapper drops those two fields when it
 writes `reward_rule`, so the projection can carry values the previous read path never saw.
 
+`extendedVoucherEnabled` (BV-167) is modeled too, so the setting survives the decoupling: the portal
+publishes it on `idpay-rule-update` (portal PR #411 updates the `RuleUpdate` schema), the calculator
+copies it into `reward_rule` (calculator PR #395) and the backfill mapper carries it through; when
+the setting is absent the field is `null` and extended vouchers keep being issued, as today.
+
 ## Voucher-settings readers
 
 The four voucher-settings readers (`BarCodeCreationServiceImpl`, `CommonCreationServiceImpl`,
@@ -97,6 +103,11 @@ and `requireMatchingInitiative` was deleted (the store keys by `_id = initiative
 backfill mapper enforces `initiativeConfig.initiativeId == _id` at write time). `RetrieveActiveBarcodeImpl`
 reads the stored `maxAuthorizations`, which the projection normalizes at write time
 (`toIncluded ? to : to - 1`) — the value the old reader computed from `trxCount`.
+
+`BarCodeCreationServiceImpl.createExtendedTransaction` additionally enforces the BV-167 setting:
+an initiative projected with `extendedVoucherEnabled: false` rejects extended-voucher creation with
+`400 PAYMENT_EXTENDED_VOUCHER_NOT_ALLOWED` (the check runs before any budget/amount validation;
+`null`/`true` keeps today's behavior, and post-delete recreation is not re-validated, as before).
 
 Behavior deltas versus the `reward_rule` read path:
 

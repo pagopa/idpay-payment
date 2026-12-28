@@ -75,6 +75,10 @@ public class InitiativeRuleDocument {
 
     private Boolean dynamicVoucherEnabled;
 
+    /** BV-167 initiative setting: {@code false} forbids extended-voucher issuance (rejected by
+     * {@code BarCodeCreationServiceImpl#createExtendedTransaction}); {@code null} or {@code true} allows it. */
+    private Boolean extendedVoucherEnabled;
+
     private Integer authorizationExpirationMinutes;
 
     private String pdfVoucherTemplate;

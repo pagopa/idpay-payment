@@ -38,6 +38,7 @@ class RuleUpdate2InitiativeRuleMapperTest {
         event.getGeneral().setProductTypeBudgetCents(Map.of("DTSC", 3000L, "TV", 7000L));
         event.getGeneral().setVoucherDurationDays(30);
         event.getGeneral().setDynamicVoucherEnabled(true);
+        event.getGeneral().setExtendedVoucherEnabled(false);
         event.getGeneral().setAuthorizationExpirationMinutes(12);
         event.getGeneral().setPdfVoucherTemplate("DEC26");
         event.getGeneral().setPdfLogoURL("https://example.test/logo.png");
@@ -57,6 +58,7 @@ class RuleUpdate2InitiativeRuleMapperTest {
         assertEquals(Map.of("DTSC", 3000L, "TV", 7000L), document.getProductCaps());
         assertEquals(30, document.getVoucherDurationDays());
         assertEquals(true, document.getDynamicVoucherEnabled());
+        assertEquals(false, document.getExtendedVoucherEnabled());
         assertEquals(12, document.getAuthorizationExpirationMinutes());
         assertEquals("DEC26", document.getPdfVoucherTemplate());
         assertEquals("https://example.test/logo.png", document.getPdfLogoURL());
@@ -77,6 +79,7 @@ class RuleUpdate2InitiativeRuleMapperTest {
         assertNull(document.getBeneficiaryBudgetCents());
         assertNull(document.getVoucherDurationDays());
         assertNull(document.getDynamicVoucherEnabled());
+        assertNull(document.getExtendedVoucherEnabled());
         assertNull(document.getAuthorizationExpirationMinutes());
     }
 

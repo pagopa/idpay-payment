@@ -67,6 +67,9 @@ public class RuleUpdateEventDTO {
         private LocalDate endDate;
         private Integer voucherDurationDays;
         private Boolean dynamicVoucherEnabled;
+        /** BV-167 initiative setting: {@code false} forbids extended-voucher issuance; {@code null}
+         * (setting absent, the portal default) or {@code true} allows it. */
+        private Boolean extendedVoucherEnabled;
         private Integer authorizationExpirationMinutes;
         private String pdfVoucherTemplate;
         private String pdfLogoURL;

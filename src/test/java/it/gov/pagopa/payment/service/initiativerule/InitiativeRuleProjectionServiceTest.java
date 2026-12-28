@@ -105,6 +105,7 @@ class InitiativeRuleProjectionServiceTest {
                         + "    \"initiativeSeries\": \"SERIES_2024\",\n"
                         + "    \"checkPastOnboardingsSeries\": false,\n"
                         + "    \"dynamicVoucherEnabled\": true,\n"
+                        + "    \"extendedVoucherEnabled\": false,\n"
                         + "    \"authorizationExpirationMinutes\": 12");
 
         InitiativeRuleProjectionService.ProjectionOutcome outcome = service.consume(raw(payload));
@@ -115,6 +116,7 @@ class InitiativeRuleProjectionServiceTest {
         assertEquals(new BigDecimal("30"), document.getValue().getRewardPercentage());
         assertEquals("NF", document.getValue().getBeneficiaryType());
         assertEquals(Boolean.TRUE, document.getValue().getDynamicVoucherEnabled());
+        assertEquals(Boolean.FALSE, document.getValue().getExtendedVoucherEnabled());
         assertEquals(12, document.getValue().getAuthorizationExpirationMinutes());
         verifyNoInteractions(errorNotifierService);
     }

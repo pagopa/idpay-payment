@@ -100,6 +100,19 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
     }
 
     @Test
+    void mapsExtendedVoucherEnabledWhenTheCalculatorPublishesIt() {
+        // BV-167: the portal setting travels initiative -> reward_rule -> this projection. The
+        // fixtures above predate the field (absent -> null = allowed); when the calculator
+        // publishes it, the backfill must carry it through unchanged.
+        InitiativeRuleDocument document = mapper.map(rule(ELETTRO_ID, config(ELETTRO_ID)
+                .append("rewardRule", reward("30"))
+                .append("trxRule", new Document())
+                .append("extendedVoucherEnabled", false)));
+
+        assertEquals(false, document.getExtendedVoucherEnabled());
+    }
+
+    @Test
     void coercesAnyBsonNumberRepresentation() {
         // The exact BSON number representation depends on the writer's Java types (int32 vs int64
         // vs decimal vs double) and must not be a rejection reason; the semantic contract is
@@ -224,7 +237,9 @@ class RewardRuleDocument2InitiativeRuleMapperTest {
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("voucherDurationDays", "30"),
                         "voucherDurationDays"),
                 Arguments.of((Consumer<Document>) rule -> config(rule).put("dynamicVoucherEnabled", "true"),
-                        "dynamicVoucherEnabled"));
+                        "dynamicVoucherEnabled"),
+                Arguments.of((Consumer<Document>) rule -> config(rule).put("extendedVoucherEnabled", "false"),
+                        "extendedVoucherEnabled"));
     }
 
     private static Document rule(String initiativeId, Document config) {

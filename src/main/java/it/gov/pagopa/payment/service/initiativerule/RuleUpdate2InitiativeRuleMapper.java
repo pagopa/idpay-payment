@@ -58,6 +58,7 @@ public class RuleUpdate2InitiativeRuleMapper {
                 .productCaps(mapProductCaps(general.getProductTypeBudgetCents()))
                 .voucherDurationDays(general.getVoucherDurationDays())
                 .dynamicVoucherEnabled(general.getDynamicVoucherEnabled())
+                .extendedVoucherEnabled(general.getExtendedVoucherEnabled())
                 .authorizationExpirationMinutes(general.getAuthorizationExpirationMinutes())
                 .pdfVoucherTemplate(general.getPdfVoucherTemplate())
                 .pdfLogoURL(general.getPdfLogoURL())
