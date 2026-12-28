@@ -20,7 +20,6 @@ import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 
-import static kotlinx.coroutines.debug.internal.DebugCoroutineInfoImplKt.CREATED;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -103,7 +102,7 @@ class TransactionSpecificationsTest {
                 "pointOfSaleId",
                 "initiativeId",
                 "userId",
-                CREATED,
+                SyncTrxStatus.CREATED.name(),
                 "gtin",
                 "trxCode"
         );
