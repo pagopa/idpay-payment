@@ -123,10 +123,16 @@ public class CommonCancelServiceImpl {
         boolean merchantMismatch = StringUtils.isNotEmpty(merchantId) && !Objects.equals(merchantId, transaction.getMerchantId());
         boolean acquirerMismatch = !Objects.equals(acquirerId, transaction.getAcquirerId());
 
-        if (merchantMismatch || acquirerMismatch) {
+        if (merchantMismatch) {
             throw new MerchantOrAcquirerNotAllowedException(
-                    "The merchant with id [%s] associated to the transaction is not equal to the merchant with id [%s]"
-                            .formatted(transaction.getMerchantId(), merchantId));
+                    "Cancellation request merchant [%s] doesn't match transaction merchant [%s]"
+                            .formatted(merchantId, transaction.getMerchantId()));
+        }
+
+        if (acquirerMismatch) {
+            throw new MerchantOrAcquirerNotAllowedException(
+                    "Cancellation request acquirer [%s] doesn't match transaction acquirer [%s]"
+                            .formatted(acquirerId, transaction.getAcquirerId()));
         }
 
         validateTransactionContext(transaction, initiativeId, pointOfSaleId);
