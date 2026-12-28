@@ -6,6 +6,8 @@ import it.gov.pagopa.payment.service.PaymentErrorNotifierService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -219,31 +221,12 @@ class InitiativeRuleProjectionServiceTest {
         verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
     }
 
-    @Test
-    void alertsForEventWithoutUpdateDate() {
+    @ParameterizedTest(name = "[{index}] event without {0} alerts and keeps the last good projection")
+    @ValueSource(strings = {"updateDate", "general", "rewardRule"})
+    void alertsForEventWithoutAMandatorySection(String missingKey) {
         stubSourceBinding();
         // Renaming the key makes the field absent from the event (the renamed key is ignored as unknown).
-        String payload = validDiscountEvent().replace("\"updateDate\":", "\"updateDateX\":");
-
-        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, service.consume(raw(payload)));
-        verifyNoInteractions(store);
-        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
-    }
-
-    @Test
-    void alertsForEventWithoutGeneral() {
-        stubSourceBinding();
-        String payload = validDiscountEvent().replace("\"general\":", "\"generalX\":");
-
-        assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, service.consume(raw(payload)));
-        verifyNoInteractions(store);
-        verify(errorNotifierService).notify(eq(sourceBinding), any(), anyString(), eq(false), eq(true), any());
-    }
-
-    @Test
-    void alertsForEventWithoutRewardRule() {
-        stubSourceBinding();
-        String payload = validDiscountEvent().replace("\"rewardRule\":", "\"rewardRuleX\":");
+        String payload = validDiscountEvent().replace("\"" + missingKey + "\":", "\"" + missingKey + "X\":");
 
         assertEquals(InitiativeRuleProjectionService.ProjectionOutcome.MALFORMED, service.consume(raw(payload)));
         verifyNoInteractions(store);

@@ -154,30 +154,30 @@ class InitiativeRuleRepositoryTest {
         // Consumer and backfill can both miss the conditional update on an absent document: if the
         // older writer inserts first, the newer one loses the insert - but the stored document is
         // now older than the incoming one, so the guarded update must be re-run, not given up on.
-        MongoOperations mongo = mock(MongoOperations.class);
-        InitiativeRuleRepository racedStore = new InitiativeRuleRepository(mongo);
+        MongoOperations raceMongo = mock(MongoOperations.class);
+        InitiativeRuleRepository racedStore = new InitiativeRuleRepository(raceMongo);
         InitiativeRuleDocument incoming = policy(SECOND).build();
-        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class)))
+        when(raceMongo.updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class)))
                 .thenReturn(UpdateResult.acknowledged(0, null, null), UpdateResult.acknowledged(1, 1L, null));
-        when(mongo.insert(any(InitiativeRuleDocument.class))).thenThrow(new DuplicateKeyException("duplicate key"));
+        when(raceMongo.insert(any(InitiativeRuleDocument.class))).thenThrow(new DuplicateKeyException("duplicate key"));
 
         assertEquals(InitiativeRuleRepository.WriteOutcome.APPLIED, racedStore.upsertOrderSafe(incoming));
 
-        verify(mongo, times(2)).updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class));
+        verify(raceMongo, times(2)).updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class));
     }
 
     @Test
     void ignoresTheIncomingDocumentWhenTheStoredOneIsStillNewerAfterTheInsertRace() {
-        MongoOperations mongo = mock(MongoOperations.class);
-        InitiativeRuleRepository racedStore = new InitiativeRuleRepository(mongo);
+        MongoOperations raceMongo = mock(MongoOperations.class);
+        InitiativeRuleRepository racedStore = new InitiativeRuleRepository(raceMongo);
         InitiativeRuleDocument incoming = policy(FIRST).build();
-        when(mongo.updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class)))
+        when(raceMongo.updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class)))
                 .thenReturn(UpdateResult.acknowledged(0, null, null), UpdateResult.acknowledged(0, null, null));
-        when(mongo.insert(any(InitiativeRuleDocument.class))).thenThrow(new DuplicateKeyException("duplicate key"));
+        when(raceMongo.insert(any(InitiativeRuleDocument.class))).thenThrow(new DuplicateKeyException("duplicate key"));
 
         assertEquals(InitiativeRuleRepository.WriteOutcome.IGNORED, racedStore.upsertOrderSafe(incoming));
 
-        verify(mongo, times(2)).updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class));
+        verify(raceMongo, times(2)).updateFirst(any(Query.class), any(Update.class), eq(InitiativeRuleDocument.class));
     }
 
     private static InitiativeRuleDocument.InitiativeRuleDocumentBuilder policy(OffsetDateTime sourceUpdateDate) {
