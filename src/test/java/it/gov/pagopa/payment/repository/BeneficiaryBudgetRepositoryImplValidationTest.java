@@ -29,4 +29,16 @@ class BeneficiaryBudgetRepositoryImplValidationTest {
         assertEquals("Invalid allocation reversal delta", error.getMessage());
         verifyNoInteractions(jdbcClient);
     }
+
+    @ParameterizedTest
+    @CsvSource({"-1, 0", "50, -1"})
+    void applyCaptureRejectsNegativeDeltas(long capturedCents, long releasedCents) {
+        JdbcClient jdbcClient = mock(JdbcClient.class);
+        var repository = new BeneficiaryBudgetRepositoryImpl(jdbcClient);
+        var budget = new BeneficiaryBudget(KEY, 100, 50, 1, 1, 200);
+
+        assertThrows(IllegalArgumentException.class, () -> repository.applyCapture(budget, capturedCents, releasedCents));
+
+        verifyNoInteractions(jdbcClient);
+    }
 }

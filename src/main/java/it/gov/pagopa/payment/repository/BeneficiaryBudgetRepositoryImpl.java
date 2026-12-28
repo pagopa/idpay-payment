@@ -21,7 +21,8 @@ import java.util.Optional;
 public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetRepository {
 
     private static final String SELECT = """
-            SELECT initial_amount_cents, allocated_spend_cents, transaction_count, budget_version, total_amount_cents
+            SELECT initial_amount_cents, allocated_spend_cents, transaction_count, budget_version, total_amount_cents,
+                   captured_spend_cents, released_cents
             FROM "idpay-pagamenti".beneficiary_budget
             WHERE initiative_id = :initiativeId
               AND beneficiary_type = :beneficiaryType
@@ -64,6 +65,33 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
         return applyDelta(locked, -spendCents, -1, -transactionAmountCents);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public BeneficiaryBudget applyCapture(BeneficiaryBudget locked, long capturedCents, long releasedCents) {
+        if (capturedCents < 0 || releasedCents < 0) {
+            throw new IllegalArgumentException("Invalid capture budget delta");
+        }
+        var key = locked.key();
+        return forKey("""
+                UPDATE "idpay-pagamenti".beneficiary_budget
+                SET captured_spend_cents = captured_spend_cents + :capturedCents,
+                    released_cents = released_cents + :releasedCents,
+                    budget_version = budget_version + 1
+                WHERE initiative_id = :initiativeId
+                  AND beneficiary_type = :beneficiaryType
+                  AND beneficiary_id = :beneficiaryId
+                  AND budget_version = :version
+                RETURNING initial_amount_cents, allocated_spend_cents, transaction_count, budget_version, total_amount_cents,
+                          captured_spend_cents, released_cents
+                """, key)
+                .param("capturedCents", capturedCents)
+                .param("releasedCents", releasedCents)
+                .param("version", locked.budgetVersion())
+                .query((rs, rowNum) -> mapBudget(key, rs))
+                .optional()
+                .orElseThrow(() -> new IllegalStateException("Locked budget version changed"));
+    }
+
     private BeneficiaryBudget applyDelta(BeneficiaryBudget locked, long spendCents,
                                          long countDelta, long transactionAmountCents) {
         var key = locked.key();
@@ -77,7 +105,8 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
                   AND beneficiary_type = :beneficiaryType
                   AND beneficiary_id = :beneficiaryId
                   AND budget_version = :version
-                RETURNING initial_amount_cents, allocated_spend_cents, transaction_count, budget_version, total_amount_cents
+                RETURNING initial_amount_cents, allocated_spend_cents, transaction_count, budget_version, total_amount_cents,
+                          captured_spend_cents, released_cents
                 """, key)
                 .param("spendCents", spendCents)
                 .param("countDelta", countDelta)
@@ -123,7 +152,9 @@ public class BeneficiaryBudgetRepositoryImpl implements BeneficiaryBudgetReposit
                 rs.getLong("allocated_spend_cents"),
                 rs.getLong("transaction_count"),
                 rs.getLong("budget_version"),
-                rs.getLong("total_amount_cents"));
+                rs.getLong("total_amount_cents"),
+                rs.getLong("captured_spend_cents"),
+                rs.getLong("released_cents"));
     }
 
     private JdbcClient.StatementSpec forKey(String sql, BeneficiaryBudgetKey key) {

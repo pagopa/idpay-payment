@@ -1,6 +1,5 @@
 package it.gov.pagopa.payment.service.payment.barcode;
 
-import it.gov.pagopa.common.web.exception.ClientExceptionWithBody;
 import it.gov.pagopa.payment.constants.PaymentConstants.ExceptionCode;
 import it.gov.pagopa.payment.dto.Reward;
 import it.gov.pagopa.payment.entity.Transaction;
@@ -11,7 +10,6 @@ import it.gov.pagopa.payment.repository.BarcodeSpendAllocationRepository.Allocat
 import it.gov.pagopa.payment.repository.BeneficiaryBudgetRepository;
 import it.gov.pagopa.payment.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,12 +48,9 @@ public class BarcodeCancellationTransaction {
         boolean isExtendedAuthorization = Boolean.TRUE.equals(payment.getExtendedAuthorization());
         switch (payment.getStatus()) {
             case AUTHORIZED -> {
-                var allocation = allocations.findByTransactionId(id);
-                if (allocation.isEmpty()) {
-                    throw new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING",
-                            "Cannot determine the budget authority for this authorized barcode");
-                }
-                release(payment, allocation.orElseThrow());
+                var allocation = allocations.findByTransactionId(id)
+                        .orElseThrow(BarcodeBudgetService::missingAllocation);
+                release(payment, allocation);
             }
             case null, default -> throw notCancellable(id);
         }

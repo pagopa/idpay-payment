@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -172,6 +173,19 @@ class BeneficiaryBudgetRepositoryImplTest {
         repository.initialize(KEY, 500);
         assertThrows(DataIntegrityViolationException.class,
                 () -> jdbc.update("UPDATE " + TABLE + " SET allocated_spend_cents = ?", spend));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"126, 0", "125, 376"})
+    void databaseRejectsCapturesAndReleasesOutsideTheAllocatedAndInitialAmounts(long captured, long released) {
+        repository.initialize(KEY, 500);
+        seedExistingSpend(KEY);
+        var transaction = transaction();
+
+        assertThrows(DataIntegrityViolationException.class, () -> transaction.executeWithoutResult(status ->
+                repository.applyCapture(repository.findByKeyForUpdate(KEY).orElseThrow(), captured, released)));
+
+        assertEquals(allocatedBudget(), repository.findByKey(KEY).orElseThrow());
     }
 
     private TransactionTemplate transaction() {

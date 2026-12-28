@@ -67,8 +67,14 @@ class BarcodeBudgetService {
                 "The beneficiary budget has not been initialized");
     }
 
+    static ClientExceptionWithBody missingAllocation() {
+        return new ClientExceptionWithBody(HttpStatus.CONFLICT, "PAYMENT_BARCODE_BUDGET_ALLOCATION_MISSING",
+                "Cannot determine the budget authority for this authorized barcode");
+    }
+
     static Budget toEvaluatorBudget(BeneficiaryBudget budget) {
-        return new Budget(budget.initialAmountCents(), budget.allocatedSpendCents(), budget.transactionCount());
+        // Released cents went back to the initiative, so they no longer belong to the beneficiary's budget.
+        return new Budget(budget.initialAmountCents() - budget.releasedCents(), budget.allocatedSpendCents(), budget.transactionCount());
     }
 
     static Evaluation evaluateReward(BarcodeRewardPolicy policy, long amountCents, String productType,
